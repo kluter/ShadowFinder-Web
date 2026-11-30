@@ -49,7 +49,7 @@ Without a photo, type **H** (object height) and **L** (shadow length) in any uni
 | **UTC / Local** | How to read the time. **Local** is the clock time where the photo was taken; it is converted with each place's own time zone (see [method.md](method.md#local-time)) |
 | ↺ next to the time | Clear it |
 
-**EXIF chip.** A photo's capture time fills in by itself. When the photo stores its time-zone offset (e.g. `+02:00`), the time is converted to UTC with it; without one it is read as UTC, so check it. Hover the chip for the photo's metadata. Once you edit the time, the chip reads **edited ↺** and a click restores the photo's time. When the photo has GPS, a click on the chip puts its position on the map as a pin (and removes it again).
+**EXIF chip.** A photo's capture time fills in by itself. When the photo stores its time-zone offset (e.g. `+02:00`), the time is converted to UTC with it; without one it is read as UTC, so check it. Hover the chip for the photo's metadata. The chip is yellow when the EXIF has a capture time, plain when it only has other metadata, and greyed out when there is nothing useful. A yellow dot on it means the photo has a GPS position. Once you edit the time, the chip reads **edited ↺** and a click restores the photo's time. When the photo has GPS, a click on the chip puts its position on the map as a pin (and removes it again).
 
 ## Map
 

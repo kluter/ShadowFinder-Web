@@ -196,13 +196,22 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
 .exif-chip, .tz-switch { height: 20px; }
 .dt-field .exif-wrap { margin-right: 8px; }
 .exif-chip {
-    padding: 0 7px; border-radius: 10px;
+    position: relative; padding: 0 7px; border-radius: 10px;
     background: var(--accent-bg); border-color: var(--accent-dim); color: var(--accent);
     font-size: var(--label-text); font-weight: 700; letter-spacing: 0.4px;
 }
 .exif-chip:hover:not(:disabled) { background: #3a2a00; color: #ffd04d; border-color: var(--accent); }
 .exif-chip.edited { background: #1e1e1e; border-color: #444; color: #aaa; font-weight: 600; letter-spacing: 0.2px; }
 .exif-chip.edited:hover:not(:disabled) { background: var(--accent-bg); border-color: var(--accent); color: var(--accent); }
+/* Metadata without a capture time: plain, not yellow (without any metadata it is disabled on top) */
+.exif-chip.no-time { background: #1e1e1e; border-color: #444; color: #aaa; }
+.exif-chip.no-time:hover:not(:disabled) { background: #2a2a2a; border-color: #666; color: #ddd; }
+/* Yellow dot on the chip's corner: the photo has a GPS position (syncExifChip in script.js).
+   The ring sets it off from the chip's border. */
+.exif-chip.has-gps::after {
+    content: ""; position: absolute; top: -2px; right: 0; width: 6px; height: 6px; border-radius: 50%;
+    background: #ffdc32; box-shadow: 0 0 0 2px var(--ctl-bg); pointer-events: none;
+}
 .tz-switch { display: flex; margin-left: 8px; border: 1px solid var(--ctl-border); border-radius: 3px; overflow: hidden; }
 .tz-btn {
     height: 100%; padding: 0 6px; border: none; border-radius: 0;
@@ -532,7 +541,7 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
 }
 
 /* ---- EXIF METADATA (card under the EXIF chip, shown on hover) ---- */
-.exif-wrap { position: relative; }
+.exif-wrap { position: relative; display: flex; }   /* flex: no text line around the chip, which set it 2 px too low */
 .exif-wrap[hidden] { display: none; }
 .exif-card {
     position: absolute; top: calc(100% + 12px); left: -8px;
@@ -545,9 +554,9 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
     font-size: var(--ctl-text); font-weight: 600; color: #ddd;
 }
 .exif-table { width: 100%; border-collapse: collapse; padding: 6px 0; }
-.exif-table tr td { padding: 5px 14px; font-size: 11px; line-height: 1.4; }
+.exif-table tr td { padding: 5px 14px; font-size: 11px; line-height: 1.4; vertical-align: top; }
 .exif-table tr td:first-child { color: #555; white-space: nowrap; padding-right: 8px; }
-.exif-table tr td:last-child  { color: #bbb; }
+.exif-table tr td:last-child  { color: #bbb; overflow-wrap: anywhere; }   /* long text without spaces wraps too */
 .exif-empty { padding: 12px 14px; font-size: 11px; color: #555; font-style: italic; margin: 0; }
 .exif-copy-btn { background: none; border: none; color: #555; padding: 0 0 0 5px; vertical-align: middle; }
 .exif-copy-btn:hover:not(:disabled) { color: var(--accent); background: none; }

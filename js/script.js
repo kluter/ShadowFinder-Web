@@ -1228,7 +1228,8 @@ function dmsToDecimal(dms) {
 
 function exifGps(e) {
     const lat = dmsToDecimal(e?.GPSLatitude), lng = dmsToDecimal(e?.GPSLongitude);
-    if (lat == null || lng == null) return null;
+    // some files carry broken values (0/0 reads as NaN): no position, and no yellow dot
+    if (lat == null || lng == null || !(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return null;
     return { lat: e.GPSLatitudeRef === 'S' ? -lat : lat, lng: e.GPSLongitudeRef === 'W' ? -lng : lng };
 }
 
@@ -1291,20 +1292,44 @@ function exifTimeEdited(t) {
 }
 
 // The EXIF chip in the When field: "EXIF" while the time is the photo's own, "edited ↺" once
-// changed (a click restores it). Hidden when the photo has no capture time or GPS.
+// changed (a click restores it). Its colour is about the time, its dot about the position: yellow
+// with a capture time, plain without one, greyed out without any metadata; a dot means GPS.
+// Hidden while there is no photo (and no metadata from a session).
 function syncExifChip() {
     const t = active, chip = $('btn-exif');
+    const has = exifRows(t.exif).length > 0;
+    $('exif-wrap').hidden = !t.img && !has;
+    if (!has) $('exif-card').style.display = 'none';
     const gps = exifGps(t.exif);
-    const has = !!(t.exif && (t.exifDt || gps));
-    $('exif-wrap').hidden = !has;
-    if (!has) { $('exif-card').style.display = 'none'; return; }
     const edited = exifTimeEdited(t);
+    chip.disabled = !has;
+    chip.classList.toggle('no-time', !t.exifDt);
+    chip.classList.toggle('has-gps', !!gps);
     chip.classList.toggle('edited', edited);
     chip.textContent = edited ? 'edited ↺' : 'EXIF';
-    chip.title = edited ? "You changed the photo's EXIF time. Click to restore it."
-               : gps   ? (t.gpsMarker ? "Time from the photo's EXIF. Click to remove its GPS pin from the map."
-                                      : "Time from the photo's EXIF. Click to show where it was taken (GPS) on the map.")
-               :         "Time from the photo's EXIF.";
+    const source = t.exifDt ? "Time from the photo's EXIF." : 'No capture time in the EXIF.';
+    chip.title = !has   ? 'No useful metadata in this photo.'
+               : edited ? `You changed the photo's EXIF time. Click to restore it.${gps ? ' The photo also has a GPS position.' : ''}`
+               : gps    ? `${source} Click to ${t.gpsMarker ? 'remove its GPS pin from the map' : 'show where it was taken (GPS) on the map'}.`
+               :          source;
+}
+
+// The rows of the metadata card as [name, value]; without any, the chip is greyed out.
+function exifRows(e) {
+    if (!e) return [];
+    const gps = exifGps(e);
+    // an unset camera clock ("0000:00:00 …") is no date
+    const date = readExifTime(e) ? pick(e, 'DateTimeOriginal', 'DateTimeDigitized', 'DateTime') : null;
+    return [
+        ['Date',       formatExifDate(date)],
+        ['Camera',     [e.Make, e.Model].filter(Boolean).join(' ') || null],
+        ['Lens',       e.LensModel || null],
+        ['Focal len',  pick(e,'FocalLength') != null ? `${e.FocalLength} mm` : null],
+        ['Aperture',   pick(e,'FNumber') != null ? `f/${e.FNumber}` : null],
+        ['Shutter',    pick(e,'ExposureTime') != null ? `${e.ExposureTime < 1 ? '1/'+ Math.round(1/e.ExposureTime) : e.ExposureTime} s` : null],
+        ['ISO',        pick(e,'ISO','ISOSpeedRatings')],
+        ['GPS',        gps ? `${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}` : null],
+    ].filter(r => r[1] != null && String(r[1]).trim());   // some cameras fill a field with spaces
 }
 
 function renderExifCard() {
@@ -1316,17 +1341,7 @@ function renderExifCard() {
     }
     try {
         const gps = exifGps(e);
-        const date = pick(e, 'DateTimeOriginal', 'DateTimeDigitized', 'DateTime');
-        const rows = [
-            ['Date',       formatExifDate(date)],
-            ['Camera',     [e.Make, e.Model].filter(Boolean).join(' ') || null],
-            ['Lens',       e.LensModel || null],
-            ['Focal len',  pick(e,'FocalLength') != null ? `${e.FocalLength} mm` : null],
-            ['Aperture',   pick(e,'FNumber') != null ? `f/${e.FNumber}` : null],
-            ['Shutter',    pick(e,'ExposureTime') != null ? `${e.ExposureTime < 1 ? '1/'+ Math.round(1/e.ExposureTime) : e.ExposureTime} s` : null],
-            ['ISO',        pick(e,'ISO','ISOSpeedRatings')],
-            ['GPS',        gps ? `${gps.lat.toFixed(5)}, ${gps.lng.toFixed(5)}` : null],
-        ].filter(r => r[1] != null);
+        const rows = exifRows(e);
 
         const copyIcon = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M2 11V2h9"/></svg>`;
         const tableRows = rows.map(([k, v]) => k === 'GPS'
@@ -1426,6 +1441,7 @@ $('btn-exif').addEventListener('click', e => {
     let hideTimer = 0;
     wrap.addEventListener('mouseenter', () => {
         clearTimeout(hideTimer);
+        if ($('btn-exif').disabled) return;   // nothing to show: the tooltip says so
         renderExifCard();
         card.style.display = 'block';
     });
