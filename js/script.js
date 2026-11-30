@@ -365,6 +365,7 @@ function newTab() {
         id: ++tabSeq,
         uid: newUid(),
         img: null,          // HTMLImageElement of the photo, if any
+        loading: false,     // a photo is being read into this tab
         imageFile: null,    // the photo as a file (session export with photos, autosave)
         pendingImage: '',   // restored session: the file name of the photo it waits for
         opacity: null,      // band opacity set in the Layers dropdown (null = default)
@@ -524,9 +525,11 @@ let spaceHeld = false;
 function loadImage(file, tab = active, onReady = null, { restore = !!tab.pendingImage } = {}) {
     const url = URL.createObjectURL(file);
     const image = new Image();
+    tab.loading = true;
     const imageLoaded = new Promise((resolve, reject) => {
         image.onload = () => {
             URL.revokeObjectURL(url);   // decoded: the image draws without it
+            tab.loading = false;
             if (!restore) tab.uid = newUid();
             tab.img = image;
             tab.imageFile = file;
@@ -544,7 +547,7 @@ function loadImage(file, tab = active, onReady = null, { restore = !!tab.pending
             if (tab === active) loadTabIntoUI(); else renderTabs();
             resolve();
         };
-        image.onerror = () => { URL.revokeObjectURL(url); showToast('Could not load image.'); reject(); };
+        image.onerror = () => { URL.revokeObjectURL(url); tab.loading = false; showToast('Could not load image.'); reject(); };
     });
     image.src = url;
 
@@ -833,8 +836,7 @@ new ResizeObserver(() => {
     drawCanvas();
 }).observe(container);
 
-// Drop: the first photo goes into the current tab (or a new one if this tab already has a
-// photo with a band), any further photos into new tabs, up to the cap.
+// Drop: see loadFiles for the tab each photo goes into.
 container.addEventListener('dragover', e => { e.preventDefault(); container.classList.add('drag-active'); });
 container.addEventListener('dragleave', () => container.classList.remove('drag-active'));
 container.addEventListener('drop', e => {
@@ -845,19 +847,32 @@ container.addEventListener('drop', e => {
     loadFiles(files);
 });
 
+// A tab with nothing in it (the current one first), else a new one; null when all are in use.
+function blankTab() {
+    const blank = t => !t.loading && !tabHasWork(t);
+    const found = blank(active) ? active : tabs.find(blank);
+    if (found) return found;
+    if (tabs.length >= MAX_OBS) return null;
+    const t = newTab();
+    tabs.push(t);
+    return t;
+}
+
+const TABS_FULL = 'All three shadows are in use. Close one (×) to add another photo.';
+
+// A photo never replaces another one (as in TracePoint): its points and time belong to it. It goes
+// into the current tab while that has no photo, else into a blank or new one. Of several photos
+// the first is shown. One still loading counts as there, so a quick second paste keeps it.
 function loadFiles(files) {
-    // a shadow that already has its band keeps it: the photo starts a new shadow (at the cap it
-    // replaces the current one's photo, as before)
-    if (active.img && active.result && tabs.length < MAX_OBS) { const t = newTab(); tabs.push(t); switchTab(t); }
-    let target = active;
+    let skipped = 0;
     files.forEach((f, i) => {
-        if (i > 0) {
-            if (tabs.length >= MAX_OBS) { if (i === files.length - 1) showToast('Three observations is the most that helps; extra photos were skipped.'); return; }
-            target = newTab();
-            tabs.push(target);
-        }
-        loadImage(f, target);
+        const t = !active.img && !active.loading ? active : blankTab();
+        if (!t) { skipped++; return; }
+        if (i === 0) switchTab(t);
+        loadImage(f, t);
     });
+    if (skipped) showToast(skipped === files.length ? TABS_FULL
+                                                    : 'Three shadows is the most that helps; extra photos were skipped.');
     renderTabs();
 }
 
@@ -1492,10 +1507,11 @@ function loadDemo() {
     fetch('assets/' + DEMO_FILE)
         .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
         .then(blob => {
-            // into this shadow if it is empty, else a new one (or this one at the cap)
-            const empty = !active.img && !getMeasurements(active);
-            if (!empty && tabs.length < MAX_OBS) { const t = newTab(); tabs.push(t); switchTab(t); }
-            loadImage(new File([blob], DEMO_FILE, { type: 'image/jpeg' }), active, () => {
+            // only into a blank shadow or a new one: it brings its own time
+            const t = blankTab();
+            if (!t) { showToast(TABS_FULL); return; }
+            switchTab(t);
+            loadImage(new File([blob], DEMO_FILE, { type: 'image/jpeg' }), t, () => {
                 showToast('Demo loaded, with the time from its EXIF. Mark the teal box: its base, its top, then the tip of its shadow.', 'success');
             });
         })

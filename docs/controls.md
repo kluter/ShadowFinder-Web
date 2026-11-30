@@ -21,7 +21,7 @@ Each tab is one **shadow**: a photo with three marked points, or a typed height 
 
 | Input | Action |
 |---|---|
-| Drop, `Ctrl+V` or **Browse** | Load a photo. Several photos fill several tabs. A photo dropped on a shadow that already has a band starts a new shadow |
+| Drop, `Ctrl+V` or **Browse** | Load a photo. Several photos fill several tabs. When the current shadow already has a photo, the new one opens in its own tab; with all three in use, close one (×) first |
 | **Try the demo** | Load the demo photo with its EXIF time, then mark its shadow |
 | Click | Place the next point: **base**, **top**, **shadow tip** |
 | Drag a point | Move it; the band follows when you pause |
