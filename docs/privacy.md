@@ -19,13 +19,13 @@ A photo is drawn into a `<canvas>` and its EXIF is read in memory. No request ca
 
 - **Right-click menu.** It builds ordinary links to Google Maps, Street View, Google Earth, OpenStreetMap, Apple Maps, Lookmap, Bing Maps, Mapillary, Yandex Maps and TracePoint. Nothing is contacted until you click one, and a link carries only the clicked coordinate and the zoom, never your photo or session.
 - **Pasted coordinates.** The app never reads the clipboard on its own; text arrives only when you paste. It is parsed in the browser and no geocoder is contacted.
-- **Exports.** KMZ, GeoTIFF, GeoJSON and session files are built in the browser and downloaded. Nothing is uploaded.
+- **Exports.** KMZ, GeoTIFF, GeoJSON and session files are built in the browser and downloaded. Nothing is uploaded. A session file carries the photos and their GPS position and camera data only with **Include photos** on; without it, only the capture times from the EXIF.
 
 ## Autosave keeps your work in this browser
 
 So that a refresh does not lose work, ShadowFinder Web saves the shadows **and their photos** in this browser's `IndexedDB`. Nothing is uploaded or synced: the copy exists only in this browser profile on this machine, and anyone who can use that profile can open the app and see it.
 
-- **Autosave off** (☰ menu) deletes the saved copy at once and stores nothing from then on. Use it for sensitive material.
+- **Autosave off** (☰ menu) deletes the saved copy at once and stores nothing from then on, in every open tab of the app. Use it for sensitive material.
 - **Clear** (☰ menu) deletes the saved copy and empties the workspace.
 - A private window works as usual; the browser deletes the copy when the window closes.
 - With the app open in two tabs, only the first one saves. The second restores the saved work, but its changes are not saved until the first tab is closed, and **Clear** works only in the first.

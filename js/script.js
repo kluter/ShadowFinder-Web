@@ -14,6 +14,20 @@ const prefs = {
     set(k, v) { try { localStorage.setItem(k, v); } catch {} },
 };
 
+// ---- MENU CARDS ----
+
+// Opens or closes a button's card, and says so to screen readers.
+function setCard(name, open) {
+    $(`${name}-card`).style.display = open ? 'block' : 'none';
+    $(`btn-${name}`).setAttribute('aria-expanded', String(open));
+}
+const cardOpen = name => $(`${name}-card`).style.display !== 'none';
+// A click elsewhere or Esc closes it.
+function autoCloseCard(name) {
+    document.addEventListener('click', e => { if (!$(`${name}-wrap`).contains(e.target)) setCard(name, false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') setCard(name, false); });
+}
+
 // ---- TOAST ----
 
 // A toast: the message as text (never markup) and a close button.
@@ -46,24 +60,40 @@ function showToast(msg, type = 'error') {
 }
 
 function dismissToast(item, msg) {
-    if (!item.isConnected) return;
+    if (item.dataset.closing) return;   // closed by hand, and its time is up during the fade
+    item.dataset.closing = '1';
     item.classList.add('toast-hiding');
-    item.addEventListener('transitionend', () => {
+    // a timer, not transitionend: a page in the background runs no transitions
+    setTimeout(() => {
         item.remove();
         const n = toastCounts.get(msg) || 1;
         if (n <= 1) toastCounts.delete(msg); else toastCounts.set(msg, n - 1);
-    }, { once: true });
+    }, 400);
 }
 
-// A single, replaceable toast that lingers until dismissed (used for the angle warning)
-let stickyToast = null;
+// A single toast that lingers until dismissed (used for the angle warning). It is updated in
+// place, and once dismissed stays away until its type changes or it is cleared (msg null).
+let stickyToast = null, stickyDismissed = '';
 function setStickyToast(msg, type) {
-    if (stickyToast) { stickyToast.remove(); stickyToast = null; }
-    if (!msg) return;
+    if (!msg) {
+        if (stickyToast) { stickyToast.remove(); stickyToast = null; }
+        stickyDismissed = '';
+        return;
+    }
+    if (type === stickyDismissed) return;
+    stickyDismissed = '';
     const tc = $('toast-container');
+    if (stickyToast) {
+        stickyToast.firstChild.textContent = msg;
+        stickyToast.classList.toggle('toast-warn', type === 'warn');
+        stickyToast.dataset.type = type;
+        return;
+    }
     const item = toastItem(msg, type === 'warn' ? ' toast-warn' : '');
+    item.dataset.type = type;
     item.querySelector('.toast-close').onclick = () => {
         item.remove();
+        stickyDismissed = item.dataset.type;
         if (stickyToast === item) stickyToast = null;
     };
     tc.appendChild(item);
@@ -381,6 +411,7 @@ function newTab() {
         result: null,       // { id, label, baseEpochMs, mode, h, s, grid } once calculated
         noMatch: false,
         busy: false,
+        failed: false,      // the last calculation broke off (e.g. the time zones did not load)
         framed: false,      // the map has already been turned to this tab's band once
         view: null,         // saved photo zoom/pan
         adjust: { ...ADJUST_DEFAULT },   // display-only contrast / brightness / saturation / invert
@@ -400,36 +431,54 @@ function syncObservations() {
 
 function tabIndex(t) { return tabs.indexOf(t) + 1; }
 
+// The tab elements stay and are only updated: a calculation starts and ends with a call to this,
+// and an element replaced between press and release would lose the click.
+const tabEls = new Map();   // tab id -> element
+let tabAddBtn = null;
+
+function makeTabEl(t) {
+    const el = document.createElement('div');
+    el.setAttribute('role', 'tab');
+    el.innerHTML = '<span class="obs-dot"></span><span class="obs-name"></span>' +
+        '<button class="obs-tab-close" title="Remove this shadow">×</button>';
+    el.addEventListener('click', () => switchTab(t));
+    el.querySelector('.obs-tab-close').addEventListener('click', e => { e.stopPropagation(); removeTab(t); });
+    return el;
+}
+
 function renderTabs() {
     const wrap = $('obs-tabs');
-    wrap.innerHTML = '';
-    tabs.forEach(t => {
-        const el = document.createElement('div');
+    tabEls.forEach((el, id) => {
+        if (!tabs.some(t => t.id === id)) { el.remove(); tabEls.delete(id); }
+    });
+    tabs.forEach((t, i) => {
+        if (!tabEls.has(t.id)) tabEls.set(t.id, makeTabEl(t));
+        const el = tabEls.get(t.id);
         el.className = 'obs-tab' + (t === active ? ' active' : '');
-        el.setAttribute('role', 'tab');
         el.setAttribute('aria-selected', String(t === active));
         el.title = t.result ? `${t.result.label}${t.fileName ? ' · ' + t.fileName : ''}`
                  : t.noMatch ? 'No place matches these inputs'
                  : 'Not complete yet';
         const state = t.busy ? 'busy' : t.result ? 'band' : t.noMatch ? 'nomatch' : '';
-        el.innerHTML =
-            `<span class="obs-dot ${state}"></span>` +
-            `<span class="obs-name">Shadow ${tabIndex(t)}</span>` +
-            `<button class="obs-tab-close" title="Remove this shadow" aria-label="Remove shadow ${tabIndex(t)}">×</button>`;
-        el.addEventListener('click', () => switchTab(t));
-        el.querySelector('.obs-tab-close').addEventListener('click', e => { e.stopPropagation(); removeTab(t); });
-        wrap.appendChild(el);
+        el.querySelector('.obs-dot').className = `obs-dot ${state}`;
+        el.querySelector('.obs-name').textContent = `Shadow ${i + 1}`;
+        el.querySelector('.obs-tab-close').setAttribute('aria-label', `Remove shadow ${i + 1}`);
+        if (wrap.children[i] !== el) wrap.insertBefore(el, wrap.children[i] || null);
+        syncGpsLabel(t);
     });
-    const add = document.createElement('button');
-    add.className = 'obs-tab-add';
-    add.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
-    add.setAttribute('aria-label', 'New shadow');
+    let add = tabAddBtn;
+    if (!add) {
+        add = tabAddBtn = document.createElement('button');
+        add.className = 'obs-tab-add';
+        add.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+        add.setAttribute('aria-label', 'New shadow');
+        add.addEventListener('click', addTab);
+        wrap.appendChild(add);
+    }
     add.title = tabs.length >= MAX_OBS
         ? 'Three shadows is the most that helps'
         : 'New shadow: the same place at another time';
     add.disabled = tabs.length >= MAX_OBS;
-    add.addEventListener('click', addTab);
-    wrap.appendChild(add);
     scheduleAutosave();
 }
 
@@ -448,6 +497,7 @@ function cancelCalc(t) {
 }
 
 function removeTab(t) {
+    saveView();   // closing another tab leaves this photo's zoom alone
     cancelCalc(t);
     removeExifGps(t);   // its GPS pin goes with it
     if (tabs.length === 1) {
@@ -477,6 +527,8 @@ function loadTabIntoUI() {
     const t = active;
     img = t.img;
     points = t.points;
+    dragIdx = -1; pendingPan = null; isPanning = false;   // a drag belongs to the tab it began in
+    stickyDismissed = '';
     updateDropOverlay();
     if (img) {
         canvas.style.display = 'block';
@@ -484,13 +536,12 @@ function loadTabIntoUI() {
         if (t.view && !t.view.fitted) { fitCanvasToContainer(); ({ scale, offsetX, offsetY } = t.view); viewFitted = false; }
         else fitImage();
     } else {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        canvas.style.display = 'none';
+        canvas.style.display = 'none';   // the next photo redraws it
         overlay.style.display = '';
     }
     canvas.style.cursor = idleCursor();
     showOriginal = false;
-    $('adjust-card').style.display = 'none';
+    setCard('adjust', false);
     syncPhotoTools();
     drawCanvas();
     SEGS.forEach(s => { segEl[s].value = t.dt[s]; });
@@ -521,8 +572,9 @@ let spaceHeld = false;
 // that tab, so its points and band are dropped; its EXIF capture time is used when there is one.
 // A photo for a restored session (from a file, the autosave, or dropped where the tab asks for
 // it) keeps the tab's points, time and settings instead.
+// stored: the photo comes from the session or autosave with its tab, so it keeps its autosave name.
 // onReady(tab) runs once both the image and its EXIF are read.
-function loadImage(file, tab = active, onReady = null, { restore = !!tab.pendingImage } = {}) {
+function loadImage(file, tab = active, onReady = null, { restore = !!tab.pendingImage, stored = false } = {}) {
     const url = URL.createObjectURL(file);
     const image = new Image();
     tab.loading = true;
@@ -530,12 +582,19 @@ function loadImage(file, tab = active, onReady = null, { restore = !!tab.pending
         image.onload = () => {
             URL.revokeObjectURL(url);   // decoded: the image draws without it
             tab.loading = false;
-            if (!restore) tab.uid = newUid();
+            if (!tabs.includes(tab)) { reject(); return; }   // closed meanwhile
+            if (!stored) tab.uid = newUid();
+            if (!stored && tab.pendingImage && file.name.toLowerCase() !== tab.pendingImage.toLowerCase()) {
+                showToast(tab.points.length
+                    ? `This photo is "${file.name}", but the points were set on "${tab.pendingImage}". Check that they fit, or reset them.`
+                    : `This photo is "${file.name}", but the saved shadow belongs to "${tab.pendingImage}". Check its time.`);
+            }
             tab.img = image;
             tab.imageFile = file;
             tab.fileName = file.name || '';
             tab.pendingImage = '';
             if (!restore) {
+                cancelCalc(tab);
                 removeExifGps(tab);   // a new photo: the old photo's GPS pin goes
                 tab.points.length = 0;
                 tab.view = null;
@@ -559,6 +618,7 @@ function loadImage(file, tab = active, onReady = null, { restore = !!tab.pending
     if (!restore) { tab.exif = null; tab.exifDt = null; }
 
     Promise.all([imageLoaded, exifRead]).then(() => {
+        if (!tabs.includes(tab)) return;
         if (restore) {
             tab.exifDt = readExifTime(tab.exif);   // the chip again, without touching the kept time
             if (tab === active) { syncExifChip(); updateGuide(); }
@@ -566,7 +626,8 @@ function loadImage(file, tab = active, onReady = null, { restore = !!tab.pending
             scheduleAutosave();
             return;
         }
-        if (applyExifDateTime(tab, { quiet: !!onReady })) onInputChanged(tab);
+        applyExifDateTime(tab, { quiet: !!onReady });
+        onInputChanged(tab);   // without an EXIF time too: typed values may already be complete
         if (tab === active) {
             syncExifChip(); updateGuide();
             // Flow: the time comes first; without an EXIF time, the field is where to go next.
@@ -576,15 +637,31 @@ function loadImage(file, tab = active, onReady = null, { restore = !!tab.pending
     }).catch(() => {});
 }
 
+// Everything on the photo side is in CSS pixels (viewW × viewH); the canvas behind it has one
+// pixel per screen pixel, so the photo stays sharp on high-DPI screens and with browser zoom.
+let viewW = 0, viewH = 0, dpr = 1;
 function fitCanvasToContainer() {
-    canvas.width  = container.clientWidth;
-    canvas.height = container.clientHeight;
+    viewW = container.clientWidth;
+    viewH = container.clientHeight;
+    dpr = window.devicePixelRatio || 1;
+    const w = Math.round(viewW * dpr), h = Math.round(viewH * dpr);
+    if (canvas.width !== w)  canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    canvas.style.width  = `${viewW}px`;
+    canvas.style.height = `${viewH}px`;
 }
+// Moved to a screen with another pixel density: the panel keeps its size, so nothing else tells.
+(function watchDpr() {
+    matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`).addEventListener('change', () => {
+        if (img && container.clientWidth) { fitCanvasToContainer(); drawCanvas(); }
+        watchDpr();
+    }, { once: true });
+})();
 
 function fitImage() {
     fitCanvasToContainer();
     viewFitted = true;
-    const cw = canvas.width, ch = canvas.height;
+    const cw = viewW, ch = viewH;
     const iw = img.naturalWidth, ih = img.naturalHeight;
     scale = Math.min(cw / iw, ch / ih, 1);
     offsetX = (cw - iw * scale) / 2;
@@ -596,7 +673,8 @@ function canvasToImage(cx, cy) { return { x: (cx - offsetX) / scale, y: (cy - of
 
 function drawCanvas() {
     if (!img) return;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, viewW, viewH);
     ctx.save();
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
@@ -660,11 +738,9 @@ $('btn-original').addEventListener('click', () => {
 });
 $('btn-adjust').addEventListener('click', e => {
     e.stopPropagation();
-    const card = $('adjust-card');
-    card.style.display = card.style.display === 'none' ? 'block' : 'none';
+    setCard('adjust', !cardOpen('adjust'));
 });
-document.addEventListener('click', e => { if (!$('adjust-wrap').contains(e.target)) $('adjust-card').style.display = 'none'; });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') $('adjust-card').style.display = 'none'; });
+autoCloseCard('adjust');
 
 function drawPoints() {
     points.forEach((p, i) => {
@@ -748,7 +824,7 @@ canvas.addEventListener('mousemove', e => {
     canvas.style.cursor = idleCursor(x, y);
 });
 window.addEventListener('mousemove', e => {
-    if (dragIdx < 0) return;
+    if (dragIdx < 0 || !points[dragIdx]) return;
     const { x, y } = canvasXY(e);
     points[dragIdx] = clampToImage(canvasToImage(x, y));
     drawCanvas();
@@ -781,9 +857,12 @@ canvas.addEventListener('click', e => {
 container.addEventListener('wheel', e => {
     if (!img) return;
     e.preventDefault();
+    if (!e.deltaY) return;   // sideways scroll
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left, my = e.clientY - rect.top;
-    const newScale = Math.max(0.1, Math.min(20, scale * (e.deltaY < 0 ? 1.1 : 0.9)));
+    // a very large photo fits at less than 10%: zooming out must not jump up to that
+    const minScale = Math.min(0.1, viewW / img.naturalWidth, viewH / img.naturalHeight);
+    const newScale = Math.max(minScale, Math.min(20, scale * (e.deltaY < 0 ? 1.1 : 0.9)));
     offsetX = mx - (mx - offsetX) * (newScale / scale);
     offsetY = my - (my - offsetY) * (newScale / scale);
     scale = newScale;
@@ -814,9 +893,18 @@ window.addEventListener('mouseup', () => {
     canvas.style.cursor = idleCursor();
 });
 
-const isTyping = el => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+// Text fields only: a slider or switch that still has the focus is not typing.
+const isTyping = el => el && ((el.tagName === 'INPUT' && !['range', 'checkbox'].includes(el.type)) ||
+                              el.tagName === 'TEXTAREA' || el.isContentEditable);
+// Space pans the photo, but still presses a switch, or a button reached with the keyboard (one
+// merely clicked before keeps the focus too, and must not be pressed again by Space + drag).
+// Not :focus-visible: Chrome matches it on a clicked button too, as soon as a key is pressed.
+let tabbed = false;   // the focus was last moved with Tab, not with the pointer
+window.addEventListener('keydown', e => { if (e.key === 'Tab') tabbed = true; }, true);
+window.addEventListener('pointerdown', () => { tabbed = false; }, true);
+const spacePresses = el => !!el?.matches?.(tabbed ? 'input[type="checkbox"], button, a' : 'input[type="checkbox"]');
 window.addEventListener('keydown', e => {
-    if (e.code === 'Space' && !isTyping(e.target)) { spaceHeld = true; e.preventDefault(); }
+    if (e.code === 'Space' && !isTyping(e.target) && !spacePresses(e.target)) { spaceHeld = true; e.preventDefault(); }
 });
 window.addEventListener('keyup', e => { if (e.code === 'Space') spaceHeld = false; });
 // Space released in another window never reaches this one
@@ -828,10 +916,10 @@ new ResizeObserver(() => {
     if (!img || !container.clientWidth) return;   // no photo, or the photo side is folded away
     if (viewFitted) fitImage();
     else {
-        const c = canvasToImage(canvas.width / 2, canvas.height / 2);
+        const c = canvasToImage(viewW / 2, viewH / 2);
         fitCanvasToContainer();
-        offsetX = canvas.width / 2 - c.x * scale;
-        offsetY = canvas.height / 2 - c.y * scale;
+        offsetX = viewW / 2 - c.x * scale;
+        offsetY = viewH / 2 - c.y * scale;
     }
     drawCanvas();
 }).observe(container);
@@ -846,6 +934,11 @@ container.addEventListener('drop', e => {
     if (!files.length) { showToast('Please drop an image file.'); return; }
     loadFiles(files);
 });
+
+// A file dropped anywhere else would make the browser open it and leave the app.
+['dragover', 'drop'].forEach(type => window.addEventListener(type, e => {
+    if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+}));
 
 // A tab with nothing in it (the current one first), else a new one; null when all are in use.
 function blankTab() {
@@ -882,13 +975,14 @@ $('file-picker').addEventListener('change', e => {
     e.target.value = '';
 });
 
-// Paste anywhere on the page (not while typing in a field): a photo goes into the shadow tab,
-// coordinates or a map link become a pin on the map.
+// Paste anywhere on the page: a photo goes into a shadow tab, coordinates or a map link become a
+// pin on the map. In a text field text is left to the field; a photo is still taken, as the date
+// field gets the focus after a photo without a time, and a second one may be pasted right away.
 document.addEventListener('paste', e => {
-    if (isTyping(e.target)) return;
     const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
-    if (files.length) { e.preventDefault(); loadFiles(files); return; }
     const text = e.clipboardData?.getData('text') || '';
+    if (files.length && !(text && isTyping(e.target))) { e.preventDefault(); loadFiles(files); return; }
+    if (isTyping(e.target)) return;
     const ll = parseCoordinates(text);
     if (ll) { e.preventDefault(); pinLocation(ll); }
     else if (text.trim()) showToast('That is not an image or coordinates.');
@@ -896,7 +990,36 @@ document.addEventListener('paste', e => {
 
 // ---- MEASUREMENTS & ANGLE QUALITY ----
 
-const parseNum = s => { const v = parseFloat(String(s).replace(',', '.')); return v > 0 ? v : null; };
+// A typed number, with "." or "," as the decimal sign, or null. Thousands separators are read
+// where they can be nothing else: "1,234.5", "1.234,5", "1,000,000". A single one is a decimal
+// sign, also in "1,000" (see ambiguousNum).
+function parseNum(s) {
+    let t = String(s).trim();
+    const seps = t.match(/[.,]/g) || [];
+    if (seps.length > 1) {
+        const last = seps[seps.length - 1];
+        if (/^\d{1,3}(?:,\d{3})+(?:\.\d*)?$/.test(t) && (last === '.' || !seps.includes('.'))) t = t.replace(/,/g, '');
+        else if (/^\d{1,3}(?:\.\d{3})+(?:,\d*)?$/.test(t) && (last === ',' || !seps.includes(','))) t = t.replace(/\./g, '').replace(',', '.');
+        else return null;
+    }
+    t = t.replace(',', '.');
+    if (!/^(?:\d+\.?\d*|\.\d+)$/.test(t)) return null;
+    const v = parseFloat(t);
+    return v > 0 && Number.isFinite(v) ? v : null;
+}
+
+// "1,000" or "1.000": one, or a thousand?
+const ambiguousNum = s => /^[1-9]\d{0,2}[.,]\d{3}$/.test(String(s).trim());
+
+// Separators that make no number ("1,2,3"); only typed values count, not while there are three points.
+const unreadableValue = t => t.points.length === 3 ? '' : [t.h, t.l].find(v => /[.,].*[.,]/.test(v) && parseNum(v) == null) || '';
+
+// The typed value whose reading changes the result, or ''. With both ambiguous the ratio is the
+// same either way.
+function doubtfulValue(t) {
+    const h = ambiguousNum(t.h), l = ambiguousNum(t.l);
+    return h === l ? '' : h ? t.h : t.l;
+}
 
 // Height and shadow length of a tab: from its three points, else from the typed values.
 function getMeasurements(t) {
@@ -973,6 +1096,8 @@ function updateMeasureUI() {
         if (document.activeElement !== inputL) inputL.value = t.l;
         angEl.hidden = true;
         setStickyToast(null);
+        if (unreadableValue(t)) field.classList.add('q-bad');
+        else if (m && doubtfulValue(t)) field.classList.add('q-warn');
     }
 }
 
@@ -980,7 +1105,7 @@ $('measure-angle').addEventListener('click', () => {
     const m = getMeasurements(active);
     if (!m || !m.fromPoints) return;
     if (angleQuality(m.angleDeg) === 'good') showToast(ANGLE_MSG.good(Math.round(m.angleDeg)), 'success');
-    else applyAngleWarning(m.angleDeg);
+    else { stickyDismissed = ''; applyAngleWarning(m.angleDeg); }
 });
 
 [[inputH, 'h'], [inputL, 'l']].forEach(([el, key]) => {
@@ -1110,13 +1235,28 @@ SEGS.forEach(s => {
 });
 
 // Fills the fields from a pasted date: ISO (2024-06-21T09:00:00), EXIF (2024:06:21 09:00:00)
-// or with slashes / dots; a date alone fills only the date.
+// or with slashes / dots; a date alone fills only the date. A time that names its zone (Z or
+// +02:00) is converted to UTC.
 function applyDateText(text) {
-    const m = String(text).trim().match(/^(\d{4})[-:/.](\d{1,2})[-:/.](\d{1,2})(?:[ T]+(\d{1,2})[:.](\d{2})(?:[:.](\d{2}))?)?/);
+    const m = String(text).trim().match(/^(\d{4})[-:/.](\d{1,2})[-:/.](\d{1,2})(?:[ T]+(\d{1,2})[:.](\d{2})(?:[:.](\d{2})(?:\.\d+)?)?\s*(?:(Z)|([+-])(\d{2}):?(\d{2})?)?)?/);
     if (!m) return false;
     setSeg('y', m[1]); setSeg('mo', pad2(m[2])); setSeg('d', pad2(m[3]));
     if (m[4] != null) { setSeg('h', pad2(m[4])); setSeg('mi', m[5]); setSeg('s', m[6] ?? '00'); }
+    const ms = dtEpoch(active);
+    if ((m[7] || m[8]) && ms != null) {
+        const offset = m[8] ? (m[8] === '-' ? -1 : 1) * (+m[9] * 60 + +(m[10] || 0)) : 0;
+        const dt = utcParts(ms - offset * 60000);
+        SEGS.forEach(s => setSeg(s, dt[s]));
+        if (active.mode !== 'utc') { active.mode = 'utc'; active.framed = false; syncModeToggle(); }
+    }
     return true;
+}
+
+// The date and time fields for a UTC instant.
+function utcParts(ms) {
+    const u = new Date(ms);
+    return { y: String(u.getUTCFullYear()), mo: pad2(u.getUTCMonth() + 1), d: pad2(u.getUTCDate()),
+             h: pad2(u.getUTCHours()), mi: pad2(u.getUTCMinutes()), s: pad2(u.getUTCSeconds()) };
 }
 
 function stepSeg(s, dir) {
@@ -1141,7 +1281,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 
 function openCalendar() {
     const t = active, now = new Date();
-    calY = (String(t.dt.y).length === 4 ? +t.dt.y : now.getFullYear());
+    calY = (+t.dt.y >= 1900 && +t.dt.y <= 2100) ? +t.dt.y : now.getFullYear();
     calM = (+t.dt.mo >= 1 && +t.dt.mo <= 12) ? +t.dt.mo : now.getMonth() + 1;
     renderCalendar();
     $('cal-pop').style.display = 'block';
@@ -1183,7 +1323,7 @@ $('cal-pop').addEventListener('click', e => {
     e.stopPropagation();
     const nav = e.target.closest('[data-nav]');
     if (nav) {
-        const k = calY * 12 + (calM - 1) + +nav.dataset.nav;
+        const k = Math.min(2100 * 12 + 11, Math.max(1900 * 12, calY * 12 + (calM - 1) + +nav.dataset.nav));
         calY = Math.floor(k / 12); calM = k % 12 + 1;
         renderCalendar();
         return;
@@ -1268,14 +1408,21 @@ function applyExifDateTime(tab = active, { quiet = true } = {}) {
     return true;
 }
 
-// Each EXIF time with the offset tag that belongs to it.
-const EXIF_TIME_TAGS = [['DateTimeOriginal', 'OffsetTimeOriginal'], ['DateTimeDigitized', 'OffsetTimeDigitized'], ['DateTime', 'OffsetTime']];
+// Each EXIF time with the offset tag that belongs to it. exifr calls DateTimeDigitized CreateDate.
+// Its ModifyDate (EXIF DateTime) is left out: after an edit that is not when the photo was taken.
+const EXIF_TIME_TAGS = [['DateTimeOriginal', 'OffsetTimeOriginal'], ['CreateDate', 'OffsetTimeDigitized']];
 
-// The capture time in an EXIF record, as { dt, mode, offset }, or null.
+// The capture time in an EXIF record, as { dt, mode, offset, raw }, or null: the first valid one.
 function readExifTime(ex) {
     if (!ex) return null;
-    const tags = EXIF_TIME_TAGS.find(([k]) => ex[k] != null);
-    if (!tags) return null;
+    for (const tags of EXIF_TIME_TAGS) {
+        const time = ex[tags[0]] != null ? parseExifTime(ex, tags) : null;
+        if (time) return time;
+    }
+    return null;
+}
+
+function parseExifTime(ex, tags) {
     // exifr leaves dates as the text written in the file (reviveValues off), and so does a session
     const m = String(ex[tags[0]]).match(/^(\d{4})[: -](\d{2})[: -](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/);
     if (!m) return null;
@@ -1293,13 +1440,7 @@ function readExifTime(ex) {
     const om = typeof offsetStr === 'string' && offsetStr.match(/^\s*([+-])(\d{2}):(\d{2})/);
     let ms = Date.UTC(year, month - 1, day, hour, minute, second);
     if (om) ms -= (om[1] === '-' ? -1 : 1) * (+om[2] * 60 + +om[3]) * 60000;
-    const u = new Date(ms);
-    return {
-        dt: { y: String(u.getUTCFullYear()), mo: pad2(u.getUTCMonth() + 1), d: pad2(u.getUTCDate()),
-              h: pad2(u.getUTCHours()), mi: pad2(u.getUTCMinutes()), s: pad2(u.getUTCSeconds()) },
-        mode: 'utc',
-        offset: om ? om[0].trim() : '',
-    };
+    return { dt: utcParts(ms), mode: 'utc', offset: om ? om[0].trim() : '', raw: ex[tags[0]] };
 }
 
 function exifTimeEdited(t) {
@@ -1334,9 +1475,8 @@ function exifRows(e) {
     if (!e) return [];
     const gps = exifGps(e);
     // an unset camera clock ("0000:00:00 …") is no date
-    const date = readExifTime(e) ? pick(e, 'DateTimeOriginal', 'DateTimeDigitized', 'DateTime') : null;
     return [
-        ['Date',       formatExifDate(date)],
+        ['Date',       formatExifDate(readExifTime(e)?.raw)],
         ['Camera',     [e.Make, e.Model].filter(Boolean).join(' ') || null],
         ['Lens',       e.LensModel || null],
         ['Focal len',  pick(e,'FocalLength') != null ? `${e.FocalLength} mm` : null],
@@ -1416,9 +1556,18 @@ function toggleExifGps(t) {
         .setLngLat([lng, lat])
         .setPopup(popup)
         .addTo(map);
+    popup.on('open', () => syncGpsLabel(t));   // its number may have changed while it was closed
+    // (listens first: with reduced motion the flight is a jump, over before flyTo returns)
+    const marker = t.gpsMarker;
+    map.once('moveend', () => { if (t.gpsMarker === marker && !popup.isOpen()) marker.togglePopup(); });
     map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 10) });
-    map.once('moveend', () => { if (t.gpsMarker && !popup.isOpen()) t.gpsMarker.togglePopup(); });
     if (t === active) syncExifChip();
+}
+
+// The shadow's number in its GPS popup: closing an earlier tab moves it up.
+function syncGpsLabel(t) {
+    const head = t.gpsMarker?.getPopup().getElement()?.querySelector('.tp-popup-header');
+    if (head) head.textContent = `Shadow ${tabIndex(t)} · EXIF GPS position`;
 }
 
 function removeExifGps(t) {
@@ -1552,6 +1701,8 @@ const GUIDE_STEPS = [
 function guideStatus() {
     const t = active;
     const m = getMeasurements(t);
+    const unreadable = unreadableValue(t);
+    if (unreadable) return { idx: t.img ? 2 : 0, hint: `${unreadable} is not a number · type it like 1234.5`, cls: 'bad' };
     if (!t.img && !m) return { idx: 0, hint: 'Drop or paste an image, or browse · no photo? type H and L above' };
     if (dtEpoch(t) == null) {
         return dtFilled(t) ? { idx: 1, hint: 'That date or time does not exist · check it', cls: 'bad' }
@@ -1561,8 +1712,14 @@ function guideStatus() {
         if (t.points.length < 3) return { idx: 2, hint: POINT_HINTS[t.points.length] };
         return { idx: 2, hint: 'The shadow is too short · drag the points apart', cls: 'bad' };
     }
+    if (t.failed) return { idx: 3, hint: 'The calculation failed · change an input to try again', cls: 'bad' };
     if (t.busy || (!t.result && !t.noMatch)) return { idx: 3, hint: 'Calculating…' };
     if (t.noMatch) return { idx: 3, hint: 'No place on Earth matches · check the points and the time', cls: 'bad' };
+    const doubt = m.fromPoints ? '' : doubtfulValue(t);
+    if (doubt) {
+        return { idx: GUIDE_STEPS.length, cls: 'bad',
+                 hint: `${doubt} is read as ${parseNum(doubt)} · for a thousand, type ${doubt.replace(/[.,]/, '')}` };
+    }
     return { idx: GUIDE_STEPS.length, hint: m.fromPoints ? 'Drag a point to refine the band' : '', cls: 'done' };
 }
 
@@ -1615,6 +1772,7 @@ buildGuide();
 // shows a band for values that are no longer in the fields.
 function onInputChanged(t, { delay = 350, quiet = false } = {}) {
     const complete = !!getMeasurements(t) && dtEpoch(t) != null;
+    t.failed = false;
     if (!complete) {
         const wasBusy = t.busy;
         cancelCalc(t);
@@ -1622,7 +1780,6 @@ function onInputChanged(t, { delay = 350, quiet = false } = {}) {
             t.result = null; t.noMatch = false;
             syncObservations();
             renderBands();
-            refreshPinPopup();
             renderTabs();
         }
     }
@@ -1644,7 +1801,7 @@ async function calculateTab(t) {
     if (t === active) updateGuide();
     renderTabs();
     try {
-        const tzGrid = t.mode === 'local' ? await loadTzGrid(new Date(baseEpochMs)) : null;
+        const tzGrid = t.mode === 'local' ? await loadTzGrid(baseEpochMs) : null;
         await new Promise(r => setTimeout(r, 20));   // let "Calculating…" paint
         if (token !== t.token || !tabs.includes(t)) return;
         const { grid, count } = findShadows(baseEpochMs, m.h, m.s, t.mode, tzGrid);
@@ -1656,6 +1813,7 @@ async function calculateTab(t) {
         syncObservations();
         if (count && idleSpin) stopSpin();   // the first band ends the idle spin
         await renderBands();
+        if (token !== t.token) return;   // changed or reset meanwhile
         if (count) {
             // The first result of a tab turns the map: to the overlap once there are two or more
             // bands, else to the ring's centre (where the sun is overhead). Local-mode bands are
@@ -1670,8 +1828,12 @@ async function calculateTab(t) {
                 showToast('These bands do not overlap. Check the times, and that every shot is the same place.');
             }
         }
-        refreshPinPopup();
     } catch (err) {
+        if (token !== t.token) return;
+        // no band is better than the one for the old input
+        t.result = null; t.noMatch = false; t.failed = true;
+        syncObservations();
+        renderBands();
         showToast('Calculation failed: ' + err.message);
     } finally {
         if (token === t.token) t.busy = false;
@@ -1682,34 +1844,50 @@ async function calculateTab(t) {
 
 // ---- TIMEZONE GRID ----
 
-let tzGridRaw = null;
+let tzGridLoad = null;             // the download, shared by shadows calculating at the same time
+let tzOffsets = { ms: null, map: null };   // the offsets of the last capture time
+const tzFormats = new Map();       // one formatter per zone: making them is the slow part
 
-async function loadTzGrid(forDate) {
-    if (!tzGridRaw) {
-        const resp = await fetch('timezone_grid.json');
-        tzGridRaw = await resp.json();
+// The zone grid with each zone's offset at a wall-clock time (its digits as UTC ms).
+async function loadTzGrid(wallMs) {
+    if (!tzGridLoad) {
+        tzGridLoad = fetch('timezone_grid.json').then(r => {
+            if (!r.ok) throw new Error('the time zones could not be loaded');
+            return r.json();
+        }).then(raw => ({ raw, zones: [...new Set(raw.timezones)] }));
+        tzGridLoad.catch(() => { tzGridLoad = null; });   // the next calculation tries again
     }
-    // Build offset map for the specific photo date so DST is handled correctly
-    const offsetMap = new Map();
-    for (const tz of new Set(tzGridRaw.timezones)) {
-        offsetMap.set(tz, getTzOffsetMinutes(tz, forDate));
+    const { raw, zones } = await tzGridLoad;
+    if (tzOffsets.ms !== wallMs) {
+        tzOffsets = { ms: wallMs, map: new Map(zones.map(tz => [tz, getTzOffsetMinutes(tz, wallMs)])) };
     }
-    return { ...tzGridRaw, _offsetMap: offsetMap };
+    return { ...raw, _offsetMap: tzOffsets.map };
 }
 
-function getTzOffsetMinutes(tzName, date) {
+// A zone's offset from UTC when its clocks show wallMs. The digits read as UTC can lie on the
+// other side of a clock change than the moment they mean (a Saturday afternoon in Sydney before
+// the change that night), so the offset is looked up again at the moment it leads to.
+function getTzOffsetMinutes(tzName, wallMs) {
     try {
-        const localStr = new Intl.DateTimeFormat('sv', {
-            timeZone: tzName,
-            year: 'numeric', month: '2-digit', day: '2-digit',
-            hour: '2-digit', minute: '2-digit', second: '2-digit',
-            hour12: false
-        }).format(date);
-        const localMs = new Date(localStr.replace(' ', 'T') + 'Z').getTime();
-        return Math.round((localMs - date.getTime()) / 60000);
+        return tzOffsetAt(tzName, wallMs - tzOffsetAt(tzName, wallMs) * 60000);
     } catch {
         return 0;
     }
+}
+
+// A zone's offset from UTC, in minutes, at a UTC instant.
+function tzOffsetAt(tzName, ms) {
+    let fmt = tzFormats.get(tzName);
+    if (!fmt) {
+        fmt = new Intl.DateTimeFormat('sv', {
+            timeZone: tzName,
+            year: 'numeric', month: '2-digit', day: '2-digit',
+            hour: '2-digit', minute: '2-digit', second: '2-digit',
+            hourCycle: 'h23'
+        });
+        tzFormats.set(tzName, fmt);
+    }
+    return Math.round((Date.parse(fmt.format(ms).replace(' ', 'T') + 'Z') - ms) / 60000);
 }
 
 // ---- SHADOW MATH ----
@@ -2005,6 +2183,7 @@ async function renderBands() {
         showLayer(DAY_LAYER, false);
     }
     if ($('layers-card').style.display !== 'none') renderLayersCard();
+    refreshPinPopup();
 }
 
 function dayObservation() {
@@ -2013,21 +2192,30 @@ function dayObservation() {
 }
 
 // A short glow on a band (or the overlap), to show it was updated without moving the map.
-let pulseRaf = 0;
+let pulseRaf = 0, endPulse = () => {};
 function pulseBand(t) {
+    endPulse();   // one cut short (on another layer, say) must not leave it bright
     const id = overlapShown() ? OVERLAP_LAYER : bandLayerId(t);
     if (!map.getLayer(id)) return;
-    const base = id === OVERLAP_LAYER ? overlapOpacity() : bandOpacity(t);
-    cancelAnimationFrame(pulseRaf);
+    // read each time: the opacity can change during the pulse
+    const opacity = () => id === OVERLAP_LAYER ? overlapOpacity() : bandOpacity(t);
+    endPulse = () => {
+        cancelAnimationFrame(pulseRaf);
+        endPulse = () => {};
+        if (!map.getLayer(id)) return;
+        map.setPaintProperty(id, 'raster-opacity', opacity());
+        map.setPaintProperty(id, 'raster-brightness-min', 0);
+    };
     const t0 = performance.now(), dur = 650;
     const step = now => {
         if (!map.getLayer(id)) return;   // its shadow was closed mid-pulse
         // a frame's timestamp can lie just before t0: clamp, or k dips below 0 and MapLibre rejects it
         const k = Math.sin(Math.min(1, Math.max(0, (now - t0) / dur)) * Math.PI);
+        const base = opacity();
         map.setPaintProperty(id, 'raster-opacity', base + (1 - base) * k);
         map.setPaintProperty(id, 'raster-brightness-min', 0.35 * k);
         if (now - t0 < dur) pulseRaf = requestAnimationFrame(step);
-        else { map.setPaintProperty(id, 'raster-opacity', base); map.setPaintProperty(id, 'raster-brightness-min', 0); }
+        else endPulse();
     };
     pulseRaf = requestAnimationFrame(step);
 }
@@ -2052,7 +2240,7 @@ function renderLayersCard() {
         if (!t.result) return;
         row(`Shadow ${tabIndex(t)}`, bandOpacity(t), showMode === 'all' || t === active,
             v => { t.opacity = v; setOpacity(bandLayerId(t), v); scheduleAutosave(); },
-            () => { t.opacity = null; renderBands(); },
+            () => { t.opacity = null; renderBands(); scheduleAutosave(); },
             showMode === 'all' || t === active ? 'Double-click to reset' : 'Hidden while only the selected shadow is shown');
     });
     if (observations.length >= 2) {
@@ -2080,14 +2268,10 @@ function renderLayersCard() {
 
 $('btn-layers').addEventListener('click', e => {
     e.stopPropagation();
-    const card = $('layers-card');
-    const open = card.style.display === 'none';
-    if (open) renderLayersCard();
-    card.style.display = open ? 'block' : 'none';
-    $('btn-layers').setAttribute('aria-expanded', String(open));
+    if (!cardOpen('layers')) renderLayersCard();
+    setCard('layers', !cardOpen('layers'));
 });
-document.addEventListener('click', e => { if (!$('layers-wrap').contains(e.target)) $('layers-card').style.display = 'none'; });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') $('layers-card').style.display = 'none'; });
+autoCloseCard('layers');
 
 // ---- CENTRE ON THE RING (map bar) ----
 // A UTC band is a ring around the point where the sun stood straight overhead; this turns the map
@@ -2197,8 +2381,11 @@ function parseCoordinates(text) {
     if (/^https?:\/\//i.test(s)) {
         const known = parseCoordinateUrl(s);
         if (known !== undefined) return known;
-        const m = s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/) ||
-                  s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) ||
+        // Google: @ is the middle of the map view, !3d…!4d the place itself. In Street View
+        // (@…,3a,…) the @ is where the camera stands.
+        const view = s.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+        const m = (/@-?[\d.]+,-?[\d.]+,3a\b/.test(s) && view) ||
+                  s.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/) || view ||
                   s.match(/[?&](?:q|ll|query|center)=(-?\d+(?:\.\d+)?)(?:,|%2C)\s*(-?\d+(?:\.\d+)?)/i);
         return m ? validLatLng(+m[1], +m[2]) : null;
     }
@@ -2211,10 +2398,24 @@ function parseCoordinates(text) {
         }
     }
 
-    const norm = s.replace(/[″“”]|''/g, '"').replace(/[′‘’]/g, "'");
-    const PART = /(?<![A-Za-z])([NSEW])?\s*([-+]?\d+(?:\.\d+)?)\s*°?\s*(?:(\d+(?:\.\d+)?)\s*'\s*)?(?:(\d+(?:\.\d+)?)\s*"\s*)?([NSEW](?![A-Za-z]))?/gi;
+    // typographic quotes, degree look-alikes and minus signs (a "−74" must not turn into 74);
+    // then the labels, remembering when longitude comes first
+    const norm = s.replace(/[″“”]|''/g, '"').replace(/[′‘’]/g, "'").replace(/[º˚]/g, '°')
+        .replace(/(^|[\s,;:=(])[−–]\s?(?=\d)/g, '$1-');
+    const latAt = norm.search(/\blat/i), lngAt = norm.search(/\b(?:lon|lng)/i);
+    const lngFirst = latAt >= 0 && lngAt >= 0 && lngAt < latAt;
+    const bare = norm.replace(/\b(?:lat(?:itude)?|lon(?:g(?:itude)?)?|lng|coord(?:inate)?s?|gps|geo|location|position)\b["']?\s*[:=]?/gi, ' ');
+
+    // The letters stand either before both numbers or after them: in "N 40.7 W 74.0" the W
+    // belongs to the 74, not to the 40.7.
+    const NUMBER = `([-+]?\\d+(?:\\.\\d+)?)\\s*°?\\s*(?:(\\d+(?:\\.\\d+)?)\\s*'\\s*)?(?:(\\d+(?:\\.\\d+)?)\\s*"\\s*)?`;
+    const before = /^[^\d]*[NSEW]\s*[-+]?\d/i.test(bare);
+    const PART = before ? new RegExp(`(?:(?<![A-Za-z])([NSEW])\\s*)?${NUMBER}`, 'gi')
+                        : new RegExp(`()${NUMBER}([NSEW](?![A-Za-z]))?`, 'gi');
+    // anything else in the text means it is not coordinates ("meeting 5 at 12", "10:30")
+    if (!/^[\s,;|/()[\]{}"'@]*$/.test(bare.replace(PART, ' '))) return null;
     const parts = [];
-    for (const m of norm.matchAll(PART)) {
+    for (const m of bare.matchAll(PART)) {
         const [, pre, deg, min, sec, post] = m;
         if ((min && +min >= 60) || (sec && +sec >= 60)) return null;
         const hemi = (pre || post || '').toUpperCase();
@@ -2224,7 +2425,10 @@ function parseCoordinates(text) {
     }
     if (parts.length !== 2) return null;
     let [a, b] = parts;
-    if (/[EW]/.test(a.hemi) || /[NS]/.test(b.hemi)) [a, b] = [b, a];
+    const axis = p => /[NS]/.test(p.hemi) ? 'lat' : p.hemi ? 'lng' : '';
+    if (axis(a) && axis(a) === axis(b)) return null;   // two latitudes or two longitudes
+    if (axis(a) === 'lng' || axis(b) === 'lat') [a, b] = [b, a];
+    else if (!a.hemi && !b.hemi && lngFirst) [a, b] = [b, a];
     else if (!a.hemi && !b.hemi && Math.abs(a.v) > 90 && Math.abs(b.v) <= 90) [a, b] = [b, a];
     return validLatLng(a.v, b.v);
 }
@@ -2265,8 +2469,9 @@ function updateSunReadout() {
     const radiusKm = Math.round((90 - alt) * 111.2 / 10) * 10;   // 1° of arc ≈ 111.2 km
     const parts = [
         ['Sun elevation', `${alt.toFixed(1)}°`, 'How high the sun stood above the horizon, from the height / shadow ratio'],
-        ['Ring radius', `${radiusKm.toLocaleString('en')} km`, 'Distance from the point where the sun stood straight overhead to the band'],
     ];
+    // a Local band is not a single ring
+    if (r.mode === 'utc') parts.push(['Ring radius', `${radiusKm.toLocaleString('en')} km`, 'Distance from the point where the sun stood straight overhead to the band']);
     el.innerHTML = parts.map(([k, v, t]) => `<span title="${t}"><i>${k}</i><b>${v}</b></span>`).join('');
     el.hidden = false;
 }
@@ -2292,7 +2497,7 @@ function pinHtml(lat, lng) {
         `<button class="tp-copy-btn" data-action="copy-coords" data-coords="${c}" title="Copy coordinates">` +
         `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="9" height="9" rx="1"/><path d="M2 11V2h9"/></svg>` +
         `</button></div>` +
-        `<div class="tp-popup-note">${bandsAt(lat, lng)}</div>` +
+        `<div class="tp-popup-note" id="pin-note">${bandsAt(lat, lng)}</div>` +
         `<button class="tp-popup-link" data-action="remove-pin">Remove pin</button>`;
 }
 
@@ -2301,19 +2506,24 @@ function pinLocation({ lat, lng }) {
     const el = document.createElement('div');
     el.className = 'coord-pin';
     const popup = new maplibregl.Popup({ className: 'tp-popup tp-popup-pin', offset: 14, maxWidth: 'none' }).setHTML(pinHtml(lat, lng));
+    popup.on('open', refreshPinPopup);   // the bands may have changed while it was closed
     coordPin = new maplibregl.Marker({ element: el }).setLngLat([lng, lat]).setPopup(popup).addTo(map);
+    const pin = coordPin;
+    map.once('moveend', () => { if (coordPin === pin && !popup.isOpen()) pin.togglePopup(); });   // listens first, as above
     map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 4) });
-    map.once('moveend', () => { if (coordPin && !popup.isOpen()) coordPin.togglePopup(); });
 }
 
 function removePin() {
     if (coordPin) { coordPin.remove(); coordPin = null; }
 }
 
+// Only the text is replaced: setHTML moves the focus into an open popup, out of the field being
+// typed in.
 function refreshPinPopup() {
-    if (!coordPin) return;
+    const note = $('pin-note');
+    if (!coordPin || !note) return;
     const { lat, lng } = coordPin.getLngLat();
-    coordPin.getPopup().setHTML(pinHtml(lat, lng));
+    note.textContent = bandsAt(lat, lng);
 }
 
 document.addEventListener('click', e => {
@@ -2336,7 +2546,7 @@ document.addEventListener('click', e => {
         pinLocation(ll);
     };
     input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); tryPin(); } });
-    input.addEventListener('paste', () => setTimeout(tryPin, 0));
+    input.addEventListener('paste', e => { if (e.clipboardData?.getData('text')) setTimeout(tryPin, 0); });
     input.addEventListener('input', () => { input.classList.remove('search-input-error'); input.placeholder = PLACEHOLDER; });
     input.addEventListener('blur', () => { input.classList.remove('search-input-error'); input.placeholder = PLACEHOLDER; });
 })();
@@ -2395,8 +2605,10 @@ ctxSub.addEventListener('mouseleave', leaveCtxSub);
 
 map.on('contextmenu', e => {
     e.preventDefault();
-    const la = e.lngLat.lat.toFixed(6);
-    const ln = e.lngLat.lng.toFixed(6);
+    stopSpin();   // the menu is for one spot, and the next turn would close it
+    const at = e.lngLat.wrap();   // the 2D map repeats: 190° is -170°
+    const la = at.lat.toFixed(6);
+    const ln = at.lng.toFixed(6);
     const z  = Math.round(map.getZoom()) + 1;
     const add = (parent, tag, cls, text) => {
         const n = document.createElement(tag);
@@ -2692,7 +2904,7 @@ function renderExportCard() {
         it.innerHTML = `<span class="export-icon"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="1" x2="5" y2="8"/><polyline points="2,5.5 5,8.5 8,5.5"/></svg></span>` +
             `<span class="export-text"><b>${label}</b> <i>${ext}</i><small>${hint}</small></span>`;
         it.addEventListener('click', () => {
-            card.style.display = 'none';
+            setCard('export', false);
             setTimeout(() => run().catch?.(() => showToast('Export failed.')), 20);
         });
         card.appendChild(it);
@@ -2708,14 +2920,10 @@ function renderExportCard() {
 
 $('btn-export').addEventListener('click', e => {
     e.stopPropagation();
-    const card = $('export-card');
-    const open = card.style.display === 'none';
-    if (open) renderExportCard();
-    card.style.display = open ? 'block' : 'none';
-    $('btn-export').setAttribute('aria-expanded', String(open));
+    if (!cardOpen('export')) renderExportCard();
+    setCard('export', !cardOpen('export'));
 });
-document.addEventListener('click', e => { if (!$('export-wrap').contains(e.target)) $('export-card').style.display = 'none'; });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') $('export-card').style.display = 'none'; });
+autoCloseCard('export');
 
 // ---- SESSION: import / export (photos optional) and autosave (as in TracePoint) ----
 //
@@ -2734,13 +2942,13 @@ let autosaveReady = false, autosaveOwner = false, autosaveTimer = 0, autosaveWar
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 
 // Only the EXIF fields the app reads, as plain values (dates are already text).
-const EXIF_KEYS = ['DateTimeOriginal', 'DateTimeDigitized', 'DateTime', 'OffsetTimeOriginal', 'OffsetTime',
-    'OffsetTimeDigitized', 'Make', 'Model', 'LensModel', 'FocalLength', 'FNumber', 'ExposureTime', 'ISO',
+const EXIF_TIME_KEYS = ['DateTimeOriginal', 'CreateDate', 'OffsetTimeOriginal', 'OffsetTime', 'OffsetTimeDigitized'];
+const EXIF_KEYS = [...EXIF_TIME_KEYS, 'Make', 'Model', 'LensModel', 'FocalLength', 'FNumber', 'ExposureTime', 'ISO',
     'ISOSpeedRatings', 'GPSLatitude', 'GPSLatitudeRef', 'GPSLongitude', 'GPSLongitudeRef'];
-function exifToData(ex) {
+function exifToData(ex, keys = EXIF_KEYS) {
     if (!ex) return null;
     const o = {};
-    for (const k of EXIF_KEYS) {
+    for (const k of keys) {
         const v = ex[k];
         if (typeof v === 'string' || finite(v)) o[k] = v;
         else if (Array.isArray(v) && v.length <= 4 && v.every(finite)) o[k] = [...v];
@@ -2778,8 +2986,11 @@ const blobToDataURL = blob => new Promise((resolve, reject) => {
     r.readAsDataURL(blob);
 });
 
+// Without its photo, an exported shadow keeps only the EXIF times (they are its input), not the
+// GPS position or the camera. The autosave, which stays in this browser, keeps them all.
 async function tabToExport(t) {
     const data = tabToData(t);
+    if (!exportPhotos) data.exif = exifToData(t.exif, EXIF_TIME_KEYS);
     if (exportPhotos && t.imageFile) {
         data.image = { name: t.fileName || 'photo', type: t.imageFile.type || 'image/jpeg', dataUrl: await blobToDataURL(t.imageFile) };
     }
@@ -2832,29 +3043,29 @@ function tabFromData(sd) {
 }
 
 // Replaces the shadows with those of a session. images[i]: a File for shadow i, or null.
-function applySession(list, images = [], activeIndex = 0) {
+// uids (autosave only): the names the photos are stored under, so they are not stored again.
+function applySession(list, images = [], activeIndex = 0, uids = []) {
     tabs.forEach(t => { cancelCalc(t); removeExifGps(t); });
     tabs = list.slice(0, MAX_OBS).map(tabFromData);
     if (!tabs.length) tabs = [newTab()];
+    // the file is the tab's from the start, so an autosave while it is still decoding keeps it
+    tabs.forEach((t, i) => { if (uids[i]) t.uid = uids[i]; if (images[i]) t.imageFile = images[i]; });
     active = tabs[Number.isInteger(activeIndex) && tabs[activeIndex] ? activeIndex : 0];
     syncObservations();
     loadTabIntoUI();
     renderBands();
     tabs.forEach((t, i) => {
         t.framed = t !== active;   // only the selected shadow turns the map
-        if (images[i]) loadImage(images[i], t, null, { restore: true });
+        if (images[i]) loadImage(images[i], t, null, { restore: true, stored: true });
         onInputChanged(t, { delay: 0, quiet: true });
     });
 }
 
-const hasWork = () => tabs.some(t => t.img || t.pendingImage || t.points.length || t.h || t.l || SEGS.some(s => t.dt[s]));
+const tabHasWork = t => t.img || t.pendingImage || t.points.length || t.h || t.l || SEGS.some(s => t.dt[s]);
+const hasWork = () => tabs.some(tabHasWork);
 
 function downloadJSON(data, filename) {
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = filename; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), filename);
 }
 const exportStamp = () => new Date().toISOString().slice(0, 16).replace('T', '_').replace(/:/g, '-');
 
@@ -2870,7 +3081,6 @@ async function exportShadows(list, filename, doneText) {
     }
     showToast(doneText + (exportPhotos && list.some(t => t.imageFile) ? ' Photos included.' : ''), 'success');
 }
-const tabHasWork = t => t.img || t.pendingImage || t.points.length || t.h || t.l || SEGS.some(s => t.dt[s]);
 const exportThis = () => exportShadows([active], `shadowfinder_shadow-${tabIndex(active)}_${exportStamp()}.json`, 'Shadow exported.');
 const exportAll  = () => exportShadows(tabs.filter(tabHasWork), `shadowfinder_${exportStamp()}.json`, 'Session exported.');
 
@@ -2900,12 +3110,12 @@ $('json-picker').addEventListener('change', e => {
 // Only one browser tab writes (the one holding the Web Lock), so two open tabs can't overwrite
 // each other's photos.
 
-let autosaveDb = null;
+let autosaveDb = null, autosaveDbOpen = null;   // the promise, and the database once it is open
 function openAutosaveDb() {
     if (!autosaveDb) autosaveDb = new Promise((resolve, reject) => {
         const req = indexedDB.open('shadowfinder', 1);
         req.onupgradeneeded = () => req.result.createObjectStore('autosave');
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => { autosaveDbOpen = req.result; resolve(req.result); };
         req.onerror = () => reject(req.error);
     });
     return autosaveDb;
@@ -2950,14 +3160,21 @@ function scheduleAutosave() {
     autosaveTimer = setTimeout(autosaveWrite, 400);
 }
 
-function autosaveWrite() {
-    clearTimeout(autosaveTimer);
-    if (!autosaveOn || !autosaveReady || !autosaveOwner) return;
-    const json = hasWork()
+// The session as stored, or null when there is nothing to keep.
+function autosaveJson() {
+    return hasWork()
         ? JSON.stringify({ json_version: SESSION_VERSION, active: tabs.indexOf(active), show: showMode,
                            shadows: tabs.map(t => ({ ...tabToData(t), uid: t.uid })) })
         : null;
-    const keep = new Set(tabs.filter(t => t.imageFile).map(t => 'img:' + t.uid));
+}
+
+function autosaveWrite() {
+    clearTimeout(autosaveTimer);
+    autosaveTimer = 0;
+    if (!autosaveOn || !autosaveReady || !autosaveOwner) return;
+    const json = autosaveJson();
+    // (a tab still waiting for its photo keeps a stored one that could not be read this time)
+    const keep = new Set(tabs.filter(t => t.imageFile || t.pendingImage).map(t => 'img:' + t.uid));
     autosaveTx('readwrite', store => {
         if (json) store.put(json, 'session'); else store.delete('session');
         store.getAllKeys().onsuccess = e => {
@@ -2968,12 +3185,28 @@ function autosaveWrite() {
     }).catch(autosaveFailed);
 }
 
-const autosaveClearStore = () => autosaveTx('readwrite', store => { store.clear(); }).catch(() => {});
+// A change still waiting for its save is saved when the page is hidden, reloaded or closed.
+// A closing page drops unfinished transactions, so the session goes first, in one of its own that
+// is committed at once; the full save (which also looks after the photos) follows if it can.
+function flushAutosave() {
+    if (!autosaveTimer || !autosaveOn || !autosaveReady || !autosaveOwner) return;
+    try {
+        const tx = autosaveDbOpen.transaction('autosave', 'readwrite'), json = autosaveJson();
+        if (json) tx.objectStore('autosave').put(json, 'session'); else tx.objectStore('autosave').delete('session');
+        tx.commit?.();
+    } catch {}   // the full save below reports a failure
+    autosaveWrite();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushAutosave(); });
+window.addEventListener('pagehide', flushAutosave);
+
+// Resolves to whether it worked.
+const autosaveClearStore = () => autosaveTx('readwrite', store => { store.clear(); }).then(() => true, () => false);
 
 async function autosaveRestore() {
     await claimAutosave();
     if (!autosaveOn) { if (autosaveOwner) await autosaveClearStore(); autosaveReady = true; return; }
-    let json = null;
+    let json = null, started = [];
     try { json = await autosaveTx('readonly', store => store.get('session')); }
     catch { autosaveReady = true; return; }   // no IndexedDB here: work without autosave
     if (json != null) {
@@ -2981,32 +3214,64 @@ async function autosaveRestore() {
             const data = JSON.parse(json);
             const list = (Array.isArray(data.shadows) ? data.shadows : []).filter(sd => sd && typeof sd === 'object');
             if (!list.length) throw new Error('empty');
-            const images = [];
+            const images = [], uids = [];
             for (const sd of list.slice(0, MAX_OBS)) {
-                const f = typeof sd.uid === 'string' ? await autosaveTx('readonly', store => store.get('img:' + sd.uid)) : null;
+                const uid = typeof sd.uid === 'string' ? sd.uid : '';
+                // a photo that cannot be read costs only that photo: its tab asks for it
+                const f = uid ? await autosaveTx('readonly', store => store.get('img:' + uid)).catch(() => null) : null;
                 images.push(f instanceof Blob ? new File([f], f.name || sd.imageFilename || 'photo', { type: f.type }) : null);
+                uids.push(uid);
             }
             if (data.show === 'one' || data.show === 'all') showMode = data.show;
-            applySession(list, images, data.active);
+            // what was begun while the saved session was still being read
+            started = tabs.filter(t => t.loading || tabHasWork(t));
+            applySession(list, images, data.active, uids);
         } catch {
             if (autosaveOwner) await autosaveClearStore();
             showToast('The saved session could not be restored. Starting fresh.');
         }
     }
+    if (started.length) keepStarted(started);
     autosaveReady = true;
+    scheduleAutosave();   // anything done before it was ready
+}
+
+// Puts shadows begun before the restore next to the restored ones, as far as there is room.
+function keepStarted(started) {
+    started = started.filter(t => !tabs.includes(t));
+    const kept = started.slice(0, MAX_OBS - tabs.length);
+    if (kept.length) {
+        tabs.push(...kept);
+        syncObservations();
+        switchTab(kept[0]);
+        kept.forEach(t => onInputChanged(t, { delay: 0, quiet: true }));
+    }
+    if (kept.length < started.length) {
+        showToast('Your saved session came back and uses all three shadows, so what you just added was left out. Close one (×) and add it again.');
+    }
 }
 
 function setAutosave(on) {
     autosaveOn = on;
     prefs.set(AUTOSAVE_KEY, on ? '1' : '0');
     if (on) { autosaveWarned = false; autosaveWrite(); showToast('Autosave on: your work is kept in this browser.', 'success'); }
-    else { autosaveClearStore(); showToast('Autosave off: the saved copy was deleted.', 'success'); }
+    else autosaveClearStore().then(ok => ok ? showToast('Autosave off: the saved copy was deleted.', 'success')
+                                            : showToast('Autosave off, but the saved copy could not be deleted. Clear this site\'s data in the browser.'));
 }
+// Switched in another browser tab: the tab that saves has to follow, or it would save it all again.
+window.addEventListener('storage', e => {
+    if (e.key !== AUTOSAVE_KEY) return;
+    autosaveOn = e.newValue !== '0';
+    if (autosaveOn) autosaveWrite();
+    else if (autosaveOwner) autosaveClearStore();
+    if ($('session-menu').style.display !== 'none') renderSessionMenu();
+});
 
 function clearSaved() {
     if (!autosaveOwner) return showToast('ShadowFinder is open in another tab: clear the saved session there.');
     if (!confirm('Delete the saved session and start empty? This cannot be undone.')) return;
-    autosaveClearStore().then(() => {
+    autosaveClearStore().then(ok => {
+        if (!ok) return showToast('The saved session could not be deleted.');
         tabs.forEach(t => { cancelCalc(t); removeExifGps(t); });
         tabs = [newTab()];
         active = tabs[0];
@@ -3048,7 +3313,7 @@ function renderSessionMenu() {
     entry(`${arrow(true)} Import…`, 'Open a ShadowFinder session file (.json)', true, () => $('json-picker').click());
     entry(`${arrow(false)} Export this shadow`, 'Save the selected shadow: its points or typed values, its time and settings', tabHasWork(active), exportThis);
     entry(`${arrow(false)} Export all`, 'Save every shadow as one file', tabs.some(tabHasWork), exportAll);
-    switchRow('Include photos', 'Store each photo inside the exported file, unchanged, with its EXIF and GPS, so an import restores it without asking. The file gets about a third bigger than the photos.',
+    switchRow('Include photos', 'Store each photo inside the exported file, unchanged, with its EXIF and GPS, so an import restores it without asking. The file gets about a third bigger than the photos. Off: the file has no GPS position or camera data.',
         exportPhotos, on => { exportPhotos = on; prefs.set(EXPORT_PHOTOS_KEY, on ? '1' : '0'); renderSessionMenu(); });
     if (exportPhotos) {
         const n = document.createElement('div');

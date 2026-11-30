@@ -35,7 +35,7 @@ The **∠** readout next to H and L is the angle between object and shadow. Gree
 
 ## Height and shadow length
 
-Without a photo, type **H** (object height) and **L** (shadow length) in any unit: only their ratio matters. With three points, the fields show the measured pixels. `Enter` moves on: H → L → time. **Reset** (↺ next to the fields) clears the points or the typed values.
+Without a photo, type **H** (object height) and **L** (shadow length) in any unit: only their ratio matters. Both `1.5` and `1,5` work, and so do thousands like `1,234.5`. A single separator is always the decimal sign: `1,000` is read as 1, and the app says so when that can change the result. With three points, the fields show the measured pixels. `Enter` moves on: H → L → time. **Reset** (↺ next to the fields) clears the points or the typed values.
 
 ## Capture time
 
@@ -44,7 +44,7 @@ Without a photo, type **H** (object height) and **L** (shadow length) in any uni
 | Typing | Digits run on through year, month, day, hour, minute, second. Seconds may stay empty |
 | `↑` / `↓` | Change the part under the cursor |
 | `-` `:` `/` `.` space | Finish the part |
-| Paste | `2024-06-21T09:00:00`, `2024:06:21 09:00:00`, slashes or dots; a date alone fills only the date |
+| Paste | `2024-06-21T09:00:00`, `2024:06:21 09:00:00`, slashes or dots; a date alone fills only the date. A time with its zone (`Z` or `+02:00`) is converted to UTC |
 | Calendar button | Pick the day |
 | **UTC / Local** | How to read the time. **Local** is the clock time where the photo was taken; it is converted with each place's own time zone (see [method.md](method.md#local-time)) |
 | ↺ next to the time | Clear it |
@@ -62,7 +62,7 @@ Without a photo, type **H** (object height) and **L** (shadow length) in any uni
 | Day/night shade | Before the first band: day and night right now, updated every minute. After: the selected shadow's capture moment (UTC times only) |
 | Drag / scroll / right-drag | Move / zoom / rotate and tilt |
 | **Paste coordinates…** | Pin a place (formats below). The pin says which bands cover it |
-| Sun readout | Sun elevation from your H / L ratio, and the ring's radius |
+| Sun readout | Sun elevation from your H / L ratio, and the ring's radius (UTC times only) |
 | **Centre on the ring** (top left of the map, above *Let it spin*) | Turn the map to where the sun stood straight overhead. Greyed out until there is a band with a UTC time |
 | **Selected / Overlap** | With two or more shadows: show only the selected shadow's band, or every band plus their overlap |
 | **Layers** | An opacity slider per band, for the overlap and for the day/night shade. Double-click a slider to reset it |
@@ -78,7 +78,7 @@ In the coordinate field, or with `Ctrl+V` anywhere on the page:
 - With hemispheres: `52.39° N, 13.06° E`, `N 52.39 E 13.06`
 - Degrees, minutes, seconds: `52°23'24"N 13°03'36"E`
 - Web Mercator metres: `1453000, 6867000`
-- Links from Google Maps, Apple Maps, Bing, OpenStreetMap, Yandex, or any link with `lat=` and `lon=` / `lng=`
+- Links from Google Maps (the place itself if the link names one, otherwise the middle of the view), Apple Maps, Bing, OpenStreetMap, Yandex, or any link with `lat=` and `lon=` / `lng=`
 
 ## Sessions
 
@@ -88,12 +88,12 @@ The **☰** menu at the right end of the input bar:
 |---|---|
 | **Import…** | Open a session file (`.json`). It replaces the current shadows |
 | **Export this shadow** / **Export all** (`Ctrl+S`) | Save the selected shadow, or all of them, as a `.json` file |
-| **Include photos** | Put each photo into the exported file, unchanged (EXIF and GPS included), so an import does not ask for it. The file gets about a third bigger than the photos |
+| **Include photos** | Put each photo into the exported file, unchanged (EXIF and GPS included), so an import does not ask for it. The file gets about a third bigger than the photos. Off: the file has neither the photos nor their GPS position and camera data, only the EXIF times |
 | **Autosave** | Keep the work in this browser, so a refresh does not lose it. Off deletes the saved copy |
 | **Clear** | Delete the saved copy and start empty |
 | **Demo** | Load the demo photo |
 
-Without the photos, an imported session keeps the points and the time and asks you to drop each photo again; the bands are on the map before you do.
+Without the photos, an imported session keeps the points and the time and asks you to drop each photo again; the bands are on the map before you do. A photo with another file name is accepted, with a warning, since the points were set on the original.
 
 ### Session file format
 
@@ -113,7 +113,7 @@ Plain JSON. Bands are not stored; they are recalculated on import.
       "height": "", "length": "",
       "time": { "y": "2024", "mo": "04", "d": "14", "h": "13", "mi": "44", "s": "49" },
       "mode": "utc",
-      "exif": { "DateTimeOriginal": "2024:04:14 13:44:49", "Make": "…" },
+      "exif": { "DateTimeOriginal": "2024:04:14 13:44:49" },
       "adjust": { "contrast": 100, "brightness": 100, "saturation": 100, "invert": false },
       "opacity": null,
       "image": { "name": "photo.jpg", "type": "image/jpeg", "dataUrl": "data:image/jpeg;base64,…" }
@@ -122,7 +122,7 @@ Plain JSON. Bands are not stored; they are recalculated on import.
 }
 ```
 
-`points` are in photo pixels (base, top, shadow tip). `height` and `length` are the typed values, used when there are no three points. `image` is there only with *Include photos*. Every field is checked on import and anything unexpected is dropped.
+`points` are in photo pixels (base, top, shadow tip). `height` and `length` are the typed values, used when there are no three points. `image` is there only with *Include photos*, and so are the camera and GPS fields in `exif`. Every field is checked on import and anything unexpected is dropped.
 
 ## Keyboard
 

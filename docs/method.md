@@ -16,7 +16,7 @@ Checked against the original: `height 10`, `shadow 8`, `2024-02-29 12:00 UTC` re
 
 ## Local time
 
-A UTC time is one moment for the whole Earth. A **Local** time is a clock reading, which is a different moment in every time zone. Local mode uses Bellingcat's `timezone_grid.json` (the zone of every grid point) and converts the time to UTC at each point with that zone's offset on that date, daylight saving included. A Local band is therefore not a single ring, and the *Centre on the ring* button and the day/night shade are off for it.
+A UTC time is one moment for the whole Earth. A **Local** time is a clock reading, which is a different moment in every time zone. Local mode uses Bellingcat's `timezone_grid.json` (the zone of every grid point) and converts the time to UTC at each point with that zone's offset at that moment, daylight saving included (also on the day the clocks change). A Local band is therefore not a single ring, and the *Centre on the ring* button and the day/night shade are off for it.
 
 When the photo's EXIF stores its time-zone offset (`OffsetTimeOriginal`, e.g. `+02:00`), the app uses it to convert the capture time to UTC exactly, which is more precise than Local mode. Without an offset, the EXIF time is read as UTC: check it, and switch to Local if the camera clock showed local time.
 
