@@ -2468,10 +2468,10 @@ function updateSunReadout() {
     const alt = Math.atan2(r.h, r.s) * RAD;
     const radiusKm = Math.round((90 - alt) * 111.2 / 10) * 10;   // 1° of arc ≈ 111.2 km
     const parts = [
-        ['Sun elevation', `${alt.toFixed(1)}°`, 'How high the sun stood above the horizon, from the height / shadow ratio'],
+        ['<em>Sun </em>elevation', `${alt.toFixed(1)}°`, 'How high the sun stood above the horizon, from the height / shadow ratio'],
     ];
     // a Local band is not a single ring
-    if (r.mode === 'utc') parts.push(['Ring radius', `${radiusKm.toLocaleString('en')} km`, 'Distance from the point where the sun stood straight overhead to the band']);
+    if (r.mode === 'utc') parts.push(['<em>Ring </em>radius', `${radiusKm.toLocaleString('en')} km`, 'Distance from the point where the sun stood straight overhead to the band']);
     el.innerHTML = parts.map(([k, v, t]) => `<span title="${t}"><i>${k}</i><b>${v}</b></span>`).join('');
     el.hidden = false;
 }

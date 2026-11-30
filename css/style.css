@@ -157,7 +157,7 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
     background: #111; border-bottom: 1px solid #2a2a2a;
     flex-shrink: 0; position: relative; z-index: 6;
 }
-#map-bar { flex-wrap: nowrap; gap: 6px; }
+#map-bar { gap: 6px; container-type: inline-size; }   /* a container, for the sun readout's short labels */
 #input-bar { padding-left: 10px; padding-right: 10px; }
 /* the input bar's right end: photo tools and the session menu */
 .bar-end { display: flex; align-items: center; gap: 4px; margin-left: auto; }
@@ -464,10 +464,10 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
 }
 
 /* ---- MAP BAR: coordinate input on the left; readout, centre, band toggle and layers on the right ---- */
-.map-bar-end { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
+/* Where the bar is too narrow, the controls go to the next row; nothing is cut off */
+.map-bar-end { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
 .map-bar-end > * { flex-shrink: 0; }
-.map-bar-end > #sun-readout { flex-shrink: 1; }
-.coord-search { flex: 1 1 220px; min-width: 110px; max-width: 260px; }
+.coord-search { flex: 1 1 110px; min-width: 110px; max-width: 260px; }
 .coord-search-input {
     display: block; width: 100%; padding: 0 10px;
     color: #ddd; font-size: var(--ctl-text); outline: none;
@@ -478,11 +478,22 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
 .coord-search-input.search-input-error::placeholder { color: #ff6666; }
 
 /* Sun readout, after TracePoint's bearing / tilt readout: plain labels, the values in the accent */
-#sun-readout { display: flex; align-items: stretch; white-space: nowrap; overflow: hidden; min-width: 0; }
+#sun-readout { display: flex; align-items: stretch; white-space: nowrap; }
 #sun-readout[hidden] { display: none; }
 #sun-readout span { display: flex; align-items: center; gap: 6px; padding: 0 9px; border-left: 1px solid #2a2a2a; }
 #sun-readout span:first-child { border-left: none; }
 #sun-readout i { font-style: normal; font-size: 11px; color: #888; }
+/* in a narrow bar "Sun elevation" and "Ring radius" become "Elevation" and "Radius" */
+@container (max-width: 640px) {
+    #sun-readout i em { display: none; }
+    #sun-readout i { text-transform: capitalize; }
+}
+#sun-readout em { font-style: normal; }
+/* at its narrowest, tighter, so the controls share one row */
+@container (max-width: 480px) {
+    .map-bar-end { gap: 4px; }
+    #sun-readout span { gap: 4px; padding: 0 6px; }
+}
 #sun-readout b { font-size: var(--ctl-text); font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
 
 /* ---- MAP ---- */
