@@ -14,7 +14,7 @@ Each tab is one **shadow**: a photo with three marked points, or a typed height 
 |---|---|
 | **Shadow 1, 2, 3** | Switch shadows. The dot shows the state: busy, band found, or no place matches |
 | **+** | New shadow: the same place at another time. Up to three (two give a fix, a third settles which of two crossings it is) |
-| **×** on a tab | Remove that shadow. Closing the last one clears everything |
+| **×** on a tab | Remove that shadow. Closing the last one clears everything and goes back to **Overlap** |
 | Step icons on the photo | The four steps, the current one lit. Click the current step to do it (browse for a photo, jump to the time field, turn the map to the band) |
 
 ## Photo
@@ -44,7 +44,7 @@ Without a photo, type **H** (object height) and **L** (shadow length) in any uni
 | Typing | Digits run on through year, month, day, hour, minute, second. Seconds may stay empty |
 | `↑` / `↓` | Change the part under the cursor |
 | `-` `:` `/` `.` space | Finish the part |
-| Paste | `2024-06-21T09:00:00`, `2024:06:21 09:00:00`, slashes or dots; a date alone fills only the date. A time with its zone (`Z` or `+02:00`) is converted to UTC |
+| Paste | `2024-06-21T09:00:00`, `2024:06:21 09:00:00`, slashes or dots, also with `AM` / `PM`; a date alone fills only the date. A time with its zone (`Z`, `UTC`, `GMT`, `+02:00`, `+2`) is converted to UTC. Text with anything else in it, such as `EST`, is refused with a message, so no time is read hours wrong |
 | Calendar button | Pick the day |
 | **UTC / Local** | How to read the time. **Local** is the clock time where the photo was taken; it is converted with each place's own time zone (see [method.md](method.md#local-time)) |
 | ↺ next to the time | Clear it |
@@ -64,7 +64,7 @@ Without a photo, type **H** (object height) and **L** (shadow length) in any uni
 | **Paste coordinates…** | Pin a place (formats below). The pin says which bands cover it |
 | Sun readout | Sun elevation from your H / L ratio, and the ring's radius (UTC times only) |
 | **Centre on the ring** (top left of the map, above *Let it spin*) | Turn the map to where the sun stood straight overhead. Greyed out until there is a band with a UTC time |
-| **Selected / Overlap** | With two or more shadows: show only the selected shadow's band, or every band plus their overlap |
+| **Selected / Overlap** | With two or more bands, or while **Selected** hides the only one: show only the selected shadow's band, or every band plus their overlap |
 | **Layers** | An opacity slider per band, for the overlap and for the day/night shade. Double-click a slider to reset it |
 | **Export** | The bands for Google Earth or GIS, see [export.md](export.md) |
 | **?** | Short how-to card |
@@ -78,7 +78,7 @@ In the coordinate field, or with `Ctrl+V` anywhere on the page:
 - With hemispheres: `52.39° N, 13.06° E`, `N 52.39 E 13.06`
 - Degrees, minutes, seconds: `52°23'24"N 13°03'36"E`
 - Web Mercator metres: `1453000, 6867000`
-- Links from Google Maps (the place itself if the link names one, otherwise the middle of the view), Apple Maps, Bing, OpenStreetMap, Yandex, or any link with `lat=` and `lon=` / `lng=`
+- Links from Google Maps (the place or the coordinates searched for if the link names them, otherwise the middle of the view; Street View links too), Apple Maps, Bing, OpenStreetMap, Yandex, or any link with `lat=` and `lon=` / `lng=`
 
 ## Sessions
 
@@ -89,8 +89,8 @@ The **☰** menu at the right end of the input bar:
 | **Import…** | Open a session file (`.json`). It replaces the current shadows |
 | **Export this shadow** / **Export all** (`Ctrl+S`) | Save the selected shadow, or all of them, as a `.json` file |
 | **Include photos** | Put each photo into the exported file, unchanged (EXIF and GPS included), so an import does not ask for it. The file gets about a third bigger than the photos. Off: the file has neither the photos nor their GPS position and camera data, only the EXIF times |
-| **Autosave** | Keep the work in this browser, so a refresh does not lose it. Off deletes the saved copy |
-| **Clear** | Delete the saved copy and start empty |
+| **Autosave** | Keep the work in this browser, so a refresh does not lose it. Off deletes the saved copy. Two tabs, or saved work that cannot be read: see [privacy.md](privacy.md#autosave-keeps-your-work-in-this-browser) |
+| **Clear** | Delete the saved copy and start empty, in **Overlap** |
 | **Demo** | Load the demo photo |
 
 Without the photos, an imported session keeps the points and the time and asks you to drop each photo again; the bands are on the map before you do. A photo with another file name is accepted, with a warning, since the points were set on the original.
@@ -122,7 +122,7 @@ Plain JSON. Bands are not stored; they are recalculated on import.
 }
 ```
 
-`points` are in photo pixels (base, top, shadow tip). `height` and `length` are the typed values, used when there are no three points. `image` is there only with *Include photos*, and so are the camera and GPS fields in `exif`. Every field is checked on import and anything unexpected is dropped.
+`points` are in photo pixels (base, top, shadow tip); after a damaged one, the rest are dropped. `height` and `length` are the typed values, used when there are no three points. `image` is there only with *Include photos*, and so are the camera and GPS fields in `exif`. Every field is checked on import and anything unexpected is dropped.
 
 ## Keyboard
 
