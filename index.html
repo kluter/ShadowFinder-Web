@@ -221,6 +221,18 @@
         </div>
 
     </div>
+    <!-- Two tabs had different work when this one took over the autosave (askWhichVersion in script.js) -->
+    <div id="version-modal" class="modal-backdrop" style="display:none">
+        <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="version-title" aria-describedby="version-text">
+            <div class="help-header"><span id="version-title">Which version do you want to keep?</span></div>
+            <p class="modal-note" id="version-text"></p>
+            <div class="modal-actions">
+                <button type="button" id="btn-version-export">Export this tab's work</button>
+                <button type="button" id="btn-version-saved">Load the saved one</button>
+                <button type="button" id="btn-version-mine" class="btn-primary">Keep this tab's</button>
+            </div>
+        </div>
+    </div>
     <div id="toast-container" aria-live="polite"></div>
     <script src="js/exifr.min.js"></script>
     <script src="js/contours.js"></script>
