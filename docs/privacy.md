@@ -30,9 +30,10 @@ So that a refresh does not lose work, ShadowFinder Web saves the shadows **and t
 - **If the saved work cannot be read or restored**, it is kept and autosave pauses, so nothing overwrites it. New work is not saved meanwhile: export it, then reload to try again. **Autosave off** and **Clear** still delete the saved copy, which ends the pause.
 - **A photo too big for the browser's storage** is not saved, and the app says so. Its points and time are saved separately. In a private window, Edge can refuse those too after a photo of about 5 MB or more did not fit: if the app says that autosave failed, export your work.
 - A private window works as usual; the browser deletes the copy when the window closes.
-- **With the app open in two tabs, only the first one saves**, and **Clear** works only there. Once it is closed or reloaded, the second takes over, but only while it is on screen. It loads newer saved work if you changed nothing in it. If both have changes, or the saved copy is gone, it asks which to keep and writes nothing until you answer.
+- **One tab at a time:** a new tab of the app loads the saved work and saves from then on. The tab before is covered until you click **Use here**, which reloads it with the latest saved work. So there is only ever one version. A tab whose own work could not be saved is not covered, so you can still export that work, but it no longer saves.
+- **Autosave on** saves the work of that tab only, so it is refused while another tab has it on.
 
-Coordinate pins and GPS pins are not saved. Besides that, `localStorage` holds five settings. `sessionStorage` and cookies are unused.
+Coordinate pins and GPS pins are not saved. Besides that, `localStorage` holds five settings and the random ID of the tab that saves. `sessionStorage` and cookies are unused.
 
 ```javascript
 // Verify in DevTools → Application → Storage
@@ -41,6 +42,7 @@ Coordinate pins and GPS pins are not saved. Besides that, `localStorage` holds f
 //                { "sf-split": "50.00" }         ← width of the photo side in percent
 //                { "sf-autosave": "1" }          ← autosave on/off
 //                { "sf-export-photos": "1" }     ← "Include photos" on/off
+//                { "sf-tab": "m4k2x9q1ab3" }     ← the tab that saves: a random ID, new with each page load
 // IndexedDB:     shadowfinder → autosave         ← "session" (the shadows, as in an export) + one "img:…" per photo
 //                                                  empty while autosave is off
 // sessionStorage: empty · Cookies: none

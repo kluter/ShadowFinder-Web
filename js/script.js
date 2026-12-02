@@ -3000,10 +3000,8 @@ const SESSION_VERSION = 1;
 const AUTOSAVE_KEY = 'sf-autosave', EXPORT_PHOTOS_KEY = 'sf-export-photos';
 let autosaveOn = prefs.get(AUTOSAVE_KEY) !== '0';
 let exportPhotos = prefs.get(EXPORT_PHOTOS_KEY) === '1';
-let autosaveReady = false, autosaveOwner = false, autosaveTimer = 0, autosaveWarned = false;
+let autosaveReady = false, autosaveTimer = 0, autosaveWarned = false;
 let autosavePaused = false;        // the saved work could not be read: nothing is written over it
-let autosaveBase = { live: '[]', saved: '[]' };   // the work this tab started from, here and in the store
-let autosaveRestored = null;       // promise: the restore on start has finished
 
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -3180,9 +3178,9 @@ $('json-picker').addEventListener('change', e => {
 });
 
 // ---- autosave (IndexedDB "shadowfinder": key "session" = the JSON, "img:<uid>" = each photo) ----
-// Only one browser tab writes (the one holding the Web Lock), so two open tabs can't overwrite
-// each other's photos. A second tab takes over once the first is closed; what was saved meanwhile
-// is never simply written over (takeOverAutosave). As in TracePoint.
+// One tab at a time, as in TracePoint: the newest tab takes over the saved work, and the one before is
+// covered until it is reloaded. So there is only ever one version of the work. With autosave off, tabs
+// have nothing to do with each other.
 
 // A connection the browser closes later (site data cleared, storage trouble) is opened again on the
 // next use. A first open that fails is not tried again: the restore never saw what is saved, so a
@@ -3226,130 +3224,46 @@ function autosaveFailed() {
     showToast('Autosave failed: browser storage is full or blocked.');
 }
 
-function claimAutosave() {
-    if (!navigator.locks) { autosaveOwner = true; return Promise.resolve(); }
-    const hold = () => new Promise(() => {});
-    return new Promise(resolve => {
-        navigator.locks.request('shadowfinder-autosave', { ifAvailable: true }, lock => {
-            if (!lock) { resolve(); return; }
-            autosaveOwner = true; resolve();
-            return hold();
-        }).catch(() => { autosaveOwner = true; resolve(); });
-    }).then(() => {
-        if (autosaveOwner) return;
-        // Another tab writes; take over once it is closed. Only a tab that is on screen waits: a
-        // reload lets go of the lock for a moment, and a forgotten tab in the background must not
-        // take it then.
-        let waiting = null, held = false;   // waiting: cancels the request
-        // (not at once: on a reload the page before may only be about to let go of the lock)
-        setTimeout(() => {
-            if (!held && autosaveOn) showToast('ShadowFinder is open in another tab. Autosave is paused here until that tab is closed.');
-        }, 1000);
-        const wait = () => {
-            if (held || waiting || document.hidden) return;
-            const ctrl = waiting = new AbortController();
-            navigator.locks.request('shadowfinder-autosave', { signal: ctrl.signal }, async () => {
-                held = true;
-                // never end up saving nothing without a word
-                await takeOverAutosave().catch(() => { pauseAutosave(); autosaveOwner = true; });
-                return hold();
-            }).catch(() => {}).finally(() => { if (waiting === ctrl) waiting = null; });
-        };
-        document.addEventListener('visibilitychange', () => {
-            if (!document.hidden) { wait(); return; }
-            if (waiting && !held) { waiting.abort(); waiting = null; }
-        });
-        wait();
-    });
-}
+// The tab that saves, in localStorage. Without localStorage there is nothing to tell tabs apart by.
+const TAB_KEY = 'sf-tab';
+const TAB_ID = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+function claimAutosave() { prefs.set(TAB_KEY, TAB_ID); }
+function ownsAutosave() { return (prefs.get(TAB_KEY) ?? TAB_ID) === TAB_ID; }
+const autosaveIsOff = () => prefs.get(AUTOSAVE_KEY) === '0';   // switched off, in whichever tab
 
-// What counts as work, as text to compare. Takes the stored shadows and tabToData (plus uid) alike;
-// a new photo has a new uid.
-function workPrint(shadows) {
-    const points = s => Array.isArray(s.points) ? s.points : [];
-    return JSON.stringify(shadows
-        .filter(s => s && typeof s === 'object' &&
-            (s.imageFilename || points(s).length || s.height || s.length || SEGS.some(k => s.time?.[k])))
-        .map(s => [s.uid, s.imageFilename, points(s).map(p => [p?.x, p?.y]), s.height, s.length,
-                   SEGS.map(k => s.time?.[k]), s.mode, s.opacity ?? null,
-                   ['contrast', 'brightness', 'saturation', 'invert'].map(k => s.adjust?.[k])]));
-}
-const liveWorkPrint = () => workPrint(tabs.map(t => ({ ...tabToData(t), uid: t.uid })));
+// Work in this tab that is not in the saved copy
+const autosaveTrouble = () => autosavePaused || autosaveWarned || tabs.some(t => t.photoSaveFailed);
 
-// This tab holds the lock now. Until autosaveOwner is set nothing is written. The other tab may have
-// saved newer work since this one opened:
-// - the saved copy is as this tab found it: this tab goes on and saves its own changes
-// - nothing was changed here: the newer saved work is loaded
-// - both have changed, or the saved work is gone: the user decides
-async function takeOverAutosave() {
-    await autosaveRestored;
-    while (tabs.some(t => t.loading)) await new Promise(r => setTimeout(r, 50));   // a photo counts as a change
-    const own = () => { autosaveOwner = true; if (sessionMenuOpen()) renderSessionMenu(); };
-    if (!autosaveOn || autosavePaused) { own(); return; }   // nothing is written in either case
-    const readJson = async () => (await autosaveTx('readonly', store => store.get('session'))) ?? null;
-    let json, saved;
-    try {
-        json = await readJson();
-        saved = json == null ? '[]' : workPrint(sessionShadows(json).list);
-    } catch { pauseAutosave(); own(); return; }
-
-    const live = liveWorkPrint();
-    if (saved !== autosaveBase.saved && saved !== live) {
-        const unasked = live === '[]' || (live === autosaveBase.live && saved !== '[]');
-        if (unasked || await askWhichVersion(saved === '[]') === 'saved') {
-            let next = null;
-            try {
-                // another copy than the one it was about (switched off and on meanwhile): look again
-                if (autosaveOn && await readJson() !== json) return takeOverAutosave();
-                next = json == null ? null : await readSaved(json);
-            } catch { pauseAutosave(); own(); return; }   // never write over what cannot be read
-            if (!autosaveOn) { own(); return; }
-            // worked on while it was being read: look again
-            if (unasked && (liveWorkPrint() !== live || tabs.some(t => t.loading))) return takeOverAutosave();
-            if (next) {
-                if (!showSaved(next)) { own(); return; }
-            } else resetWorkspace();
-            own();
-            scheduleAutosave();
-            showToast(next ? 'The other tab was closed or reloaded. Its saved work is loaded here, and autosave goes on in this tab.'
-                           : 'This tab is empty now, and autosave goes on here.', 'success');
-            return;
-        }
+// Another tab was opened, or switched autosave off
+function checkOtherTabs() {
+    if (!autosaveOn) return;
+    if (autosaveIsOff()) {
+        autosaveOn = false;   // also if it is switched on again elsewhere: that is for the work there
+        // a save still running here could put the deleted copy back (paused: the work was given up there)
+        if (ownsAutosave() || autosavePaused) autosaveClearStore();
+        if (sessionMenuOpen()) renderSessionMenu();
+    } else if (!ownsAutosave() && !autosaveTrouble()) {
+        // (with work that is not saved, Use here would lose it: this tab stays open, and no longer saves)
+        coverTab();
     }
-    own();
-    autosaveAgain();
 }
+window.addEventListener('storage', checkOtherTabs);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkOtherTabs(); });   // a frozen page missed the event
 
-// Resolves with 'mine' or 'saved'. There is no way around an answer: until then nothing is written,
-// and the saved copy stays as it is, also when the tab is closed instead.
-function askWhichVersion(savedIsEmpty) {
-    $('version-text').textContent = savedIsEmpty
-        ? "The other ShadowFinder tab was closed or reloaded. Its saved copy is empty now, but this tab still shows work. Keeping this tab's work saves it again."
-        : "The other ShadowFinder tab was closed or reloaded. It saved changes of its own, and this tab has changes too. Only one version can be kept. To have both, export this tab's work first.";
-    $('btn-version-saved').textContent = savedIsEmpty ? 'Discard it' : 'Load the saved one';
-    $('version-modal').style.display = 'flex';
-    $('btn-version-mine').focus();
-    return new Promise(resolve => {
-        const answer = which => { $('version-modal').style.display = 'none'; resolve(which); };
-        $('btn-version-mine').onclick = () => answer('mine');
-        $('btn-version-saved').onclick = () => answer('saved');
-        $('btn-version-export').onclick = exportAll;
-    });
+function coverTab() {
+    if ($('other-tab')) return;
+    const cover = document.createElement('div'), text = document.createElement('span'), use = document.createElement('button');
+    cover.id = 'other-tab';
+    cover.setAttribute('role', 'alert');
+    text.textContent = 'ShadowFinder is open in another tab.';
+    use.type = 'button';
+    use.className = 'btn-primary';
+    use.textContent = 'Use here';
+    use.onclick = () => location.reload();   // this is the newest tab then
+    cover.append(text, use);
+    document.body.append(cover);
+    use.focus();
 }
-// Shortcuts, pasting and dropping stay out of the page behind the question
-(() => {
-    const modal = $('version-modal');
-    ['keydown', 'paste', 'drop'].forEach(type => window.addEventListener(type, e => {
-        if (modal.style.display === 'none') return;
-        e.stopPropagation();
-        if (type !== 'keydown') { e.preventDefault(); return; }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); return; }
-        if (e.key !== 'Tab') return;
-        e.preventDefault();   // Tab goes round the buttons
-        const list = [...modal.querySelectorAll('button')], at = list.indexOf(document.activeElement);
-        list[(at + (e.shiftKey ? -1 : 1) + list.length) % list.length].focus();
-    }, true));
-})();
 
 const PAUSED_NOTE = 'Your saved work could not be read. Autosave is paused so it is not overwritten. Export any new work (Ctrl+S), then reload to try again.';
 
@@ -3362,7 +3276,8 @@ function pauseAutosave() {
     showToast(PAUSED_NOTE);
 }
 
-const autosaveWrites = () => autosaveOn && autosaveReady && autosaveOwner && !autosavePaused;
+// Looked up before every write, so a tab never writes over the work of a newer one
+const autosaveWrites = () => autosaveOn && autosaveReady && !autosavePaused && ownsAutosave() && !autosaveIsOff();
 
 // Saves shortly after the last change, and every 2 s while the changes go on without a pause.
 let autosaveSince = 0;     // when the first change still waiting for its save was made
@@ -3446,8 +3361,8 @@ function autosaveClearStore() {
 }
 
 async function autosaveRestore() {
-    await claimAutosave();
-    if (!autosaveOn) { if (autosaveOwner) await autosaveClearStore(); autosaveReady = true; return; }
+    if (!autosaveOn) { await autosaveClearStore(); autosaveReady = true; return; }
+    claimAutosave();
     try { await openAutosaveDb(); }
     catch { autosaveReady = true; return; }   // no IndexedDB here: work without autosave (nothing can be written either)
     let saved = null, started = [];
@@ -3492,7 +3407,6 @@ function showSaved({ data, list, images, uids }) {
     try {
         if (data.show === 'one' || data.show === 'all') showMode = data.show;
         applySession(list, images, data.active, uids);
-        autosaveBase = { live: liveWorkPrint(), saved: workPrint(list) };
         return true;
     } catch (err) {
         console.error('ShadowFinder: the saved work could not be restored.', err);
@@ -3517,14 +3431,19 @@ function keepStarted(started) {
     }
 }
 
+// Off deletes the saved copy and holds in every open tab. On is for the work in this tab only, so not
+// while another tab has switched it on: the saved copy is the work there.
 function setAutosave(on) {
+    if (on && prefs.get(AUTOSAVE_KEY) === '1') {
+        showToast('Autosave is already on in another tab. To use it here, export this work (Ctrl+S), then reload.');
+        return;
+    }
     autosaveOn = on;
     prefs.set(AUTOSAVE_KEY, on ? '1' : '0');
     if (on) {
+        claimAutosave();
         autosaveAgain();
-        if (autosavePaused) showToast(PAUSED_NOTE);
-        else showToast(autosaveOwner ? 'Autosave on: your work is kept in this browser.'
-            : 'Autosave on. The other ShadowFinder tab saves its work; this tab saves once that one is closed.', 'success');
+        showToast(autosavePaused ? PAUSED_NOTE : 'Autosave on: your work is kept in this browser.', autosavePaused ? undefined : 'success');
         return;
     }
     autosaveClearStore().then(ok => {
@@ -3538,18 +3457,6 @@ function autosaveAgain() {
     tabs.forEach(t => { t.photoSaveFailed = false; });
     autosaveWrite();
 }
-// Switched in another browser tab: the tab that saves has to follow, or it would save it all again.
-window.addEventListener('storage', e => {
-    if (e.key !== AUTOSAVE_KEY) return;
-    const on = e.newValue !== '0';
-    if (on === autosaveOn) return;
-    autosaveOn = on;
-    if (on) autosaveAgain();
-    // (paused here: the saved work was given up in the other tab, which ends the pause)
-    else if (autosaveOwner || autosavePaused) autosaveClearStore().then(() => { if (autosaveOn) autosaveWrite(); });
-    if (sessionMenuOpen()) renderSessionMenu();
-});
-
 // Back to one empty shadow and the view of a fresh start.
 function resetWorkspace() {
     tabs.forEach(t => { cancelCalc(t); removeExifGps(t); });
@@ -3563,7 +3470,7 @@ function resetWorkspace() {
 }
 
 function clearSaved() {
-    if (!autosaveOwner) return showToast('ShadowFinder is open in another tab: clear the saved session there.');
+    if (!ownsAutosave()) return showToast('ShadowFinder is open in another tab: clear the saved session there.');
     if (!confirm((autosavePaused ? 'Your saved work could not be read. Clear deletes it for good.\n\n' : '') +
                  'Delete the saved session and start empty? This cannot be undone.')) return;
     autosaveClearStore().then(ok => {
@@ -3620,7 +3527,7 @@ function renderSessionMenu() {
     section('This browser');
     const row = switchRow('Autosave', 'Keep the work in this browser so a refresh does not lose it. Off deletes the saved copy.',
         autosaveOn, on => { setAutosave(on); renderSessionMenu(); },
-        `<button type="button" class="btn-clear-saved" ${autosaveOn && autosaveOwner && (hasWork() || autosavePaused) ? '' : 'disabled'} title="Delete the saved session and start empty">Clear</button>`);
+        `<button type="button" class="btn-clear-saved" ${autosaveOn && ownsAutosave() && (hasWork() || autosavePaused) ? '' : 'disabled'} title="Delete the saved session and start empty">Clear</button>`);
     row.querySelector('button').addEventListener('click', () => { close(); clearSaved(); });
 
     section('Demo');
@@ -3722,8 +3629,7 @@ function makeSplitter(handle, box, { cssVar, key, minA = 560, minB = 420, start 
 // ---- START ----
 
 loadTabIntoUI();
-autosaveRestored = autosaveRestore();
-autosaveRestored.then(startIdleSpin);   // spins only when nothing was restored
+autosaveRestore().then(startIdleSpin);   // spins only when nothing was restored
 
 // Until the first band, the map shows the day and night of this moment; the terminator moves
 // 0.25° a minute, so a repaint each minute keeps it current (renderBands repaints only then).
