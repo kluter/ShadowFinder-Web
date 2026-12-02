@@ -703,30 +703,18 @@ a.map-ctx-item { text-decoration: none; }
 .maplibregl-ctrl-attrib a { color: #aaa; }
 .maplibregl-canvas:focus { outline: none; }
 
-/* ---- TOAST ---- */
-/* ---- QUESTION: which tab's work to keep (askWhichVersion in script.js) ---- */
-.modal-backdrop {
-    position: fixed; inset: 0; z-index: 5000;
-    background: #000a;
-    display: flex; align-items: center; justify-content: center;
-}
-.modal-card {
-    width: 460px; max-width: calc(100vw - 32px);
-    background: #151515; border: 1px solid #2a2a2a; border-radius: 8px;
-    box-shadow: 0 4px 20px #000c; overflow: hidden;
-}
-.modal-note { margin: 0; padding: 14px 16px; font-size: var(--ctl-text); line-height: 1.5; color: #bbb; }
-.modal-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 0 16px 16px; }
 button.btn-primary { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
 
-/* Shown instead of a dead page when the map cannot start (createMap in script.js) */
-#start-error {
+/* Over the whole page: the map cannot start (createMap in script.js), or a newer tab is open (coverTab) */
+#start-error, #other-tab {
     position: fixed; inset: 0; z-index: 6000;
     display: flex; align-items: center; justify-content: center;
     padding: 24px max(24px, calc(50vw - 260px));
     background: #0a0a0a; color: var(--accent); font-size: 15px; line-height: 1.6;
 }
+#other-tab { flex-direction: column; gap: 14px; }
 
+/* ---- TOAST ---- */
 #toast-container {
     position: fixed; bottom: 0; left: 0; right: 0;
     display: flex; flex-direction: column;
