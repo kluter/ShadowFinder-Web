@@ -216,8 +216,8 @@ mapReady.then(() => { if (projection === 'globe') map.jumpTo({ zoom: globeFitZoo
 // drifts from left to right, so the view's centre moves west.
 // - Idle: while the app is just open and the globe untouched. Only the globe itself stops it (a
 //   press, scroll or key on the map, or any move of it), or the first calculated band. Typing in
-//   the panel, the date picker, dropping a photo and the like leave it turning. Not with a
-//   restored session, nor in 2D, nor with reduced motion.
+//   the panel, the date picker, dropping a photo and the like leave it turning. Not in 2D, nor
+//   with reduced motion.
 // - "Let it spin" button (top left of the globe): whenever you like, from the view as you left it
 //   (zoom, tilt, bearing and latitude stay). The button again, or any move of the map that is not
 //   the spin itself (a drag, a zoom, the compass, a flight to a band or a pin), stops it.
@@ -387,6 +387,18 @@ async function setTileSet(id) {
         item.onclick = () => { setTileSet(set.id); open(false); };
         menu.appendChild(item);
     });
+    // On top of any base map: the night lights, switched on and off (the menu stays open).
+    const sep = document.createElement('div');
+    sep.className = 'layer-sep';
+    menu.appendChild(sep);
+    const lights = document.createElement('div');
+    lights.id = 'night-lights-item';
+    lights.className = 'layer-item layer-check';
+    lights.setAttribute('role', 'menuitemcheckbox');
+    lights.textContent = 'Night lights';
+    lights.title = 'City lights on the night side (NASA Black Marble)';
+    lights.onclick = e => { e.stopPropagation(); setNightLights(!nightLightsOn); };
+    menu.appendChild(lights);
     btn.addEventListener('click', e => { e.stopPropagation(); open(menu.style.display === 'none'); });
     document.addEventListener('click', e => { if (!$('basemap-wrap').contains(e.target)) open(false); });
     map.on('mousedown', () => open(false));
@@ -403,18 +415,14 @@ setTileSet(prefs.get('sf-tileset') || 'dark');
 const ADJUST_DEFAULT = { contrast: 100, brightness: 100, saturation: 100, invert: false };
 
 let tabSeq = 0;
-// Names a tab's photo in the autosave: a new photo gets a new one, so it is stored afresh.
-const newUid = () => crypto.randomUUID ? crypto.randomUUID() : 'u' + Date.now().toString(36) + Math.random().toString(36).slice(2);
 function newTab() {
     return {
         id: ++tabSeq,
-        uid: newUid(),
         img: null,          // HTMLImageElement of the photo, if any
         loading: false,     // a photo is being read into this tab
-        imageFile: null,    // the photo as a file (session export with photos, autosave)
-        pendingImage: '',   // restored session: the file name of the photo it waits for
-        photoSaveFailed: false,   // the autosave had no room for the photo
-        opacity: null,      // band opacity set in the Layers dropdown (null = default)
+        imageFile: null,    // the photo as a file (session export with photos)
+        pendingImage: '',   // imported session: the file name of the photo it waits for
+        opacity: null,     // band opacity set in the Layers dropdown (null = default)
         gpsMarker: null,    // the photo's EXIF GPS position on the map, when shown
         bandImgFor: null,   // the result its map layer was painted for
         fileName: '',
@@ -495,7 +503,6 @@ function renderTabs() {
         ? 'Three shadows is the most that helps'
         : 'New shadow: the same place at another time';
     add.disabled = tabs.length >= MAX_OBS;
-    scheduleAutosave();
 }
 
 function addTab() {
@@ -581,9 +588,9 @@ let spaceHeld = false;
 
 // Loads a photo into a tab (the active one by default). A new photo is a new observation in
 // that tab, so its points and band are dropped; its EXIF capture time is used when there is one.
-// A photo for a restored session (from a file, the autosave, or dropped where the tab asks for
-// it) keeps the tab's points, time and settings instead.
-// stored: the photo comes from the session or autosave with its tab, so it keeps its autosave name.
+// A photo for an imported session (inside the file, or dropped where the tab asks for it) keeps
+// the tab's points, time and settings instead.
+// stored: the photo came inside the session file with its tab.
 // onReady(tab) runs once both the image and its EXIF are read.
 function loadImage(file, tab = active, onReady = null, { restore = !!tab.pendingImage, stored = false } = {}) {
     const url = URL.createObjectURL(file);
@@ -594,7 +601,6 @@ function loadImage(file, tab = active, onReady = null, { restore = !!tab.pending
             URL.revokeObjectURL(url);   // decoded: the image draws without it
             tab.loading = false;
             if (!tabs.includes(tab)) { reject(); return; }   // closed meanwhile
-            if (!stored) { tab.uid = newUid(); tab.photoSaveFailed = false; }
             if (!stored && tab.pendingImage && file.name.toLowerCase() !== tab.pendingImage.toLowerCase()) {
                 showToast(tab.points.length
                     ? `This photo is "${file.name}", but the points were set on "${tab.pendingImage}". Check that they fit, or reset them.`
@@ -636,7 +642,6 @@ function loadImage(file, tab = active, onReady = null, { restore = !!tab.pending
             tab.exifDt = readExifTime(tab.exif);   // the chip again, without touching the kept time
             if (tab === active) { syncExifChip(); updateGuide(); }
             if (onReady) onReady(tab);
-            scheduleAutosave();
             return;
         }
         applyExifDateTime(tab, { quiet: !!onReady });
@@ -714,7 +719,6 @@ function photoFilter() {
 
 function syncPhotoTools() {
     const a = active.adjust;
-    scheduleAutosave();
     $('photo-tools').hidden = !active.img;
     ['contrast', 'brightness', 'saturation'].forEach(k => {
         $(`adjust-${k}`).value = a[k];
@@ -1717,11 +1721,11 @@ function loadDemo() {
 }
 $('btn-demo').addEventListener('click', loadDemo);
 
-// The photo area without a photo: the drop prompt, or, for a restored session, the photo it waits for.
+// The photo area without a photo: the drop prompt, or, for an imported session, the photo it waits for.
 function updateDropOverlay() {
     const t = active;
     overlay.innerHTML = t.pendingImage
-        ? `<span class="drop-restored-title">Session restored</span>` +
+        ? `<span class="drop-restored-title">Session imported</span>` +
           `<span class="drop-restore">drop <b>${escHtml(t.pendingImage)}</b> to see the photo again</span>` +
           `<button id="btn-browse" type="button">Browse</button>` +
           `<span class="drop-note">The points and the time are kept; the band is already on the map.</span>`
@@ -1833,7 +1837,6 @@ function onInputChanged(t, { delay = 350, quiet = false } = {}) {
         }
     }
     if (t === active) { updateMeasureUI(); updateGuide(); }
-    scheduleAutosave();
     clearTimeout(t.timer);
     if (!complete) return;
     t.quiet = quiet;
@@ -2132,7 +2135,11 @@ function paintBandImage(grids) {
 // interpolated per pixel; the edge fades across ±0.5° of altitude.
 const DAY_IMG_W = 720, DAY_IMG_H = 720;   // Mercator from +85.05° to −85.05° is square
 let dayImgFor = null;
-function paintDaylightImage(epochMs) {
+// The sun's altitude (degrees) at every pixel of the daylight image, for one moment. The
+// daylight wash and the night-lights mask both read it, so it is kept for the last moment.
+let sunAltFor = null, sunAltPx = null;
+function sunAltImage(epochMs) {
+    if (sunAltFor === epochMs) return sunAltPx;
     const sun = sunAt(epochMs);
     const NLAT = 181, NLON = 361;   // 1° samples, -90..90 × -180..180
     const alt = new Float32Array(NLAT * NLON);
@@ -2141,8 +2148,7 @@ function paintDaylightImage(epochMs) {
             alt[a * NLON + o] = Math.asin(sinSunAlt(sun, a - 90, o - 180)) / D2R;
         }
     }
-    const img = new ImageData(DAY_IMG_W, DAY_IMG_H);
-    const d = img.data;
+    const out = new Float32Array(DAY_IMG_W * DAY_IMG_H);
     const top = Math.PI;   // mercY(MERC_MAX_LAT)
     for (let py = 0; py < DAY_IMG_H; py++) {
         const lat = latOfMercY(top - (py + 0.5) / DAY_IMG_H * 2 * top);
@@ -2150,13 +2156,103 @@ function paintDaylightImage(epochMs) {
         for (let px = 0; px < DAY_IMG_W; px++) {
             const fo = (px + 0.5) / DAY_IMG_W * 360, o0 = Math.floor(fo), to = fo - o0;
             const i00 = a0 * NLON + o0;
-            const v = (alt[i00] * (1 - to) + alt[i00 + 1] * to) * (1 - ta) +
-                      (alt[i00 + NLON] * (1 - to) + alt[i00 + NLON + 1] * to) * ta;
-            putShade(d, (py * DAY_IMG_W + px) * 4, Math.min(1, Math.max(0, v + 0.5)));
+            out[py * DAY_IMG_W + px] = (alt[i00] * (1 - to) + alt[i00 + 1] * to) * (1 - ta) +
+                                       (alt[i00 + NLON] * (1 - to) + alt[i00 + NLON + 1] * to) * ta;
         }
     }
+    sunAltFor = epochMs; sunAltPx = out;
+    return out;
+}
+function paintDaylightImage(epochMs) {
+    const alt = sunAltImage(epochMs);
+    const img = new ImageData(DAY_IMG_W, DAY_IMG_H);
+    const d = img.data;
+    for (let i = 0; i < alt.length; i++) putShade(d, i * 4, Math.min(1, Math.max(0, alt[i] + 0.5)));
     return img;
 }
+
+// ---- Night lights ----
+// NASA's Black Marble (VIIRS, 2016), on the night side only. assets/night-lights.png is one Web
+// Mercator world image of the lights alone, transparent between them so the base map shows
+// (made by tools/make-night-lights.ps1, and served with the app: no request to another host).
+// A mask from the sun's altitude keeps only the night side, the lights coming on through civil
+// twilight (sun 0° to −6°).
+const NIGHT_LAYER = 'night-lights';
+const NIGHT_SRC = 'assets/night-lights.png';
+const NIGHT_ATTRIBUTION = 'Night lights: NASA Black Marble';
+let nightLightsOn = prefs.get('sf-night-lights') !== 'off';
+let nightLights = null;      // promise of the lights image, loaded the first time they are shown
+let nightImgFor = null;
+
+function loadNightLights() {
+    if (nightLights) return nightLights;
+    nightLights = new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('night lights image'));
+        img.src = NIGHT_SRC;
+    });
+    nightLights.catch(() => { nightLights = null; });   // a later render may try again
+    return nightLights;
+}
+
+// The lights of one moment: the lights image with the day side masked away.
+function paintNightImage(lights, epochMs) {
+    const alt = sunAltImage(epochMs);
+    const mask = document.createElement('canvas');
+    mask.width = DAY_IMG_W; mask.height = DAY_IMG_H;
+    const m = new ImageData(DAY_IMG_W, DAY_IMG_H);
+    for (let i = 0; i < alt.length; i++) m.data[i * 4 + 3] = Math.min(1, Math.max(0, -alt[i] / 6)) * 255;
+    mask.getContext('2d').putImageData(m, 0, 0);
+    const c = document.createElement('canvas');
+    c.width = c.height = lights.naturalWidth;
+    const g = c.getContext('2d');
+    g.drawImage(lights, 0, 0);
+    g.globalCompositeOperation = 'destination-in';
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(mask, 0, 0, c.width, c.height);
+    return c;
+}
+
+// Shows the night lights for the moment of the daylight wash (none when there is no moment).
+async function renderNightLights(dayMs) {
+    if (!nightLightsOn || dayMs == null) { showLayer(NIGHT_LAYER, false); return; }
+    if (nightImgFor === dayMs && map.getLayer(NIGHT_LAYER)) { showLayer(NIGHT_LAYER, true); return; }
+    let lights;
+    try { lights = await loadNightLights(); } catch { showLayer(NIGHT_LAYER, false); return; }
+    // the moment, or the switch, may have changed while the tiles loaded
+    if (!nightLightsOn || dayImgFor !== dayMs) return;
+    const image = paintNightImage(lights, dayMs);
+    if (map.getSource(NIGHT_LAYER)) {
+        map.getSource(NIGHT_LAYER).updateImage({ image });
+    } else {
+        // above the daylight wash (which darkens the night side on the light maps), below the results
+        map.addSource(NIGHT_LAYER, { type: 'image', coordinates: DAY_COORDS });
+        // an image source takes no attribution option, but the attribution control reads this field
+        map.getSource(NIGHT_LAYER).attribution = NIGHT_ATTRIBUTION;
+        map.getSource(NIGHT_LAYER).updateImage({ image });
+        const before = firstResultLayer();
+        map.addLayer({
+            id: NIGHT_LAYER, type: 'raster', source: NIGHT_LAYER,
+            paint: { 'raster-opacity': 0.95, 'raster-fade-duration': 0, 'raster-resampling': 'linear' },
+        }, before && map.getLayer(before) ? before : undefined);
+    }
+    nightImgFor = dayMs;
+    showLayer(NIGHT_LAYER, true);
+}
+
+function setNightLights(on) {
+    nightLightsOn = on;
+    prefs.set('sf-night-lights', on ? 'on' : 'off');
+    syncNightLightsItem();
+    renderBands();   // repaints only what changed, and shows or hides the lights with the moment
+}
+function syncNightLightsItem() {
+    const item = $('night-lights-item');
+    item.classList.toggle('checked', nightLightsOn);
+    item.setAttribute('aria-checked', String(nightLightsOn));
+}
+syncNightLightsItem();
 
 // Adds or updates an image layer. New layers go below `beforeId` when that exists.
 function setImageLayer(id, coords, image, beforeId, resampling = 'nearest') {
@@ -2232,6 +2328,7 @@ async function renderBands() {
     } else {
         showLayer(DAY_LAYER, false);
     }
+    renderNightLights(dayMs);
     if ($('layers-card').style.display !== 'none') renderLayersCard();
     refreshPinPopup();
 }
@@ -2289,8 +2386,8 @@ function renderLayersCard() {
     tabs.forEach(t => {
         if (!t.result) return;
         row(`Shadow ${tabIndex(t)}`, bandOpacity(t), showMode === 'all' || t === active,
-            v => { t.opacity = v; setOpacity(bandLayerId(t), v); scheduleAutosave(); },
-            () => { t.opacity = null; renderBands(); scheduleAutosave(); },
+            v => { t.opacity = v; setOpacity(bandLayerId(t), v); },
+            () => { t.opacity = null; renderBands(); },
             showMode === 'all' || t === active ? 'Double-click to reset' : 'Hidden while only the selected shadow is shown');
     });
     if (observations.length >= 2) {
@@ -2311,7 +2408,6 @@ function renderLayersCard() {
         tabs.forEach(t => { t.opacity = null; });
         layerOpacity.overlap = layerOpacity.daylight = null;
         renderBands();
-        scheduleAutosave();
     });
     card.appendChild(foot);
 }
@@ -2411,7 +2507,6 @@ document.querySelectorAll('#show-toggle .toggle-btn').forEach(b => b.addEventLis
     if (showMode === b.dataset.show) return;
     showMode = b.dataset.show;
     renderBands();
-    scheduleAutosave();
 }));
 
 // ---- COORDINATE PIN (map bar, or Ctrl+V anywhere) ----
@@ -2988,20 +3083,17 @@ $('btn-export').addEventListener('click', e => {
 });
 autoCloseCard('export');
 
-// ---- SESSION: import / export (photos optional) and autosave (as in TracePoint) ----
+// ---- SESSION: import / export (photos optional) ----
 //
 // A session file holds the shadows' inputs: points or typed height/length, capture time and zone,
 // the photo's file name and the EXIF fields the app shows, photo adjustments and band opacity.
 // Bands are recalculated on import, never stored. With "Include photos" each photo goes into the
 // file unchanged (base64, EXIF and GPS included), so an import does not ask for it.
-// The autosave keeps the same data in this browser (IndexedDB), photos as files next to it.
+// Nothing is kept in the browser: the work lives in the page until it is exported.
 
 const SESSION_VERSION = 1;
-const AUTOSAVE_KEY = 'sf-autosave', EXPORT_PHOTOS_KEY = 'sf-export-photos';
-let autosaveOn = prefs.get(AUTOSAVE_KEY) !== '0';
+const EXPORT_PHOTOS_KEY = 'sf-export-photos';
 let exportPhotos = prefs.get(EXPORT_PHOTOS_KEY) === '1';
-let autosaveReady = false, autosaveTimer = 0, autosaveWarned = false;
-let autosavePaused = false;        // the saved work could not be read: nothing is written over it
 
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 
@@ -3051,7 +3143,7 @@ const blobToDataURL = blob => new Promise((resolve, reject) => {
 });
 
 // Without its photo, an exported shadow keeps only the EXIF times (they are its input), not the
-// GPS position or the camera. The autosave, which stays in this browser, keeps them all.
+// GPS position or the camera.
 async function tabToExport(t) {
     const data = tabToData(t);
     if (!(exportPhotos && t.imageFile)) data.exif = exifToData(t.exif, EXIF_TIME_KEYS);
@@ -3113,13 +3205,12 @@ function tabFromData(sd) {
 }
 
 // Replaces the shadows with those of a session. images[i]: a File for shadow i, or null.
-// uids (autosave only): the names the photos are stored under, so they are not stored again.
-function applySession(list, images = [], activeIndex = 0, uids = []) {
+function applySession(list, images = [], activeIndex = 0) {
     tabs.forEach(t => { cancelCalc(t); removeExifGps(t); });
     tabs = list.slice(0, MAX_OBS).map(tabFromData);
     if (!tabs.length) tabs = [newTab()];
-    // the file is the tab's from the start, so an autosave while it is still decoding keeps it
-    tabs.forEach((t, i) => { if (uids[i]) t.uid = uids[i]; if (images[i]) t.imageFile = images[i]; });
+    // the file is the tab's from the start, so an export while it is still decoding keeps it
+    tabs.forEach((t, i) => { if (images[i]) t.imageFile = images[i]; });
     active = tabs[Number.isInteger(activeIndex) && tabs[activeIndex] ? activeIndex : 0];
     syncObservations();
     loadTabIntoUI();
@@ -3166,7 +3257,6 @@ function importSession(file) {
         applySession(list, list.map(sd => embeddedImageFile(sd.image)));
         const n = Math.min(list.length, MAX_OBS);
         showToast(`${n} shadow${n > 1 ? 's' : ''} imported.` + (list.length > MAX_OBS ? ` Only the first ${MAX_OBS} were kept.` : ''), 'success');
-        scheduleAutosave();
     };
     reader.onerror = () => showToast('That file could not be read.');
     reader.readAsText(file);
@@ -3177,286 +3267,20 @@ $('json-picker').addEventListener('change', e => {
     e.target.value = '';
 });
 
-// ---- autosave (IndexedDB "shadowfinder": key "session" = the JSON, "img:<uid>" = each photo) ----
-// One tab at a time, as in TracePoint: the newest tab takes over the saved work, and the one before is
-// covered until it is reloaded. So there is only ever one version of the work. With autosave off, tabs
-// have nothing to do with each other.
+// ---- leaving the page ----
+// The work is not kept anywhere, so a reload or a closed tab would lose it: with shadows open, the
+// browser asks first ("Leave site?"). Export (Ctrl+S) keeps it.
+window.addEventListener('beforeunload', e => {
+    if (!hasWork()) return;
+    e.preventDefault();
+    e.returnValue = '';   // older browsers ask only with this set
+});
 
-// A connection the browser closes later (site data cleared, storage trouble) is opened again on the
-// next use. A first open that fails is not tried again: the restore never saw what is saved, so a
-// later write could replace it.
-let autosaveDb = null, autosaveDbOpen = null;   // the promise, and the database while it is open
-let autosaveDbWorked = false;
-function forgetAutosaveDb() { autosaveDb = autosaveDbOpen = null; }
-function openAutosaveDb() {
-    if (!autosaveDb) autosaveDb = new Promise((resolve, reject) => {
-        const req = indexedDB.open('shadowfinder', 1);
-        req.onupgradeneeded = () => req.result.createObjectStore('autosave');
-        req.onsuccess = () => {
-            const db = autosaveDbOpen = req.result;
-            db.onclose = forgetAutosaveDb;
-            db.onversionchange = () => { db.close(); forgetAutosaveDb(); };
-            autosaveDbWorked = true;
-            resolve(db);
-        };
-        req.onerror = () => {
-            if (autosaveDbWorked) forgetAutosaveDb();
-            reject(req.error);
-        };
-    });
-    return autosaveDb;
-}
-function autosaveTx(mode, fn) {
-    const open = () => openAutosaveDb().then(db => db.transaction('autosave', mode));
-    return open().catch(err => {
-        if (err?.name !== 'InvalidStateError') throw err;
-        forgetAutosaveDb();   // the connection was closed without a word
-        return open();
-    }).then(tx => new Promise((resolve, reject) => {
-        const req = fn(tx.objectStore('autosave'));
-        tx.oncomplete = () => resolve(req?.result);
-        tx.onerror = tx.onabort = () => reject(tx.error);
-    }));
-}
-function autosaveFailed() {
-    if (autosaveWarned) return;
-    autosaveWarned = true;
-    showToast('Autosave failed: browser storage is full or blocked.');
-}
+// Earlier versions kept the work, photos included, in this browser (IndexedDB "shadowfinder").
+// Nothing reads it any more, so it is deleted rather than left behind.
+try { indexedDB.deleteDatabase('shadowfinder'); } catch {}
+['sf-autosave', 'sf-tab'].forEach(k => { try { localStorage.removeItem(k); } catch {} });
 
-// The tab that saves, in localStorage. Without localStorage there is nothing to tell tabs apart by.
-const TAB_KEY = 'sf-tab';
-const TAB_ID = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-function claimAutosave() { prefs.set(TAB_KEY, TAB_ID); }
-function ownsAutosave() { return (prefs.get(TAB_KEY) ?? TAB_ID) === TAB_ID; }
-const autosaveIsOff = () => prefs.get(AUTOSAVE_KEY) === '0';   // switched off, in whichever tab
-
-// Work in this tab that is not in the saved copy
-const autosaveTrouble = () => autosavePaused || autosaveWarned || tabs.some(t => t.photoSaveFailed);
-
-// Another tab was opened, or switched autosave off
-function checkOtherTabs() {
-    if (!autosaveOn) return;
-    if (autosaveIsOff()) {
-        autosaveOn = false;   // also if it is switched on again elsewhere: that is for the work there
-        // a save still running here could put the deleted copy back (paused: the work was given up there)
-        if (ownsAutosave() || autosavePaused) autosaveClearStore();
-        if (sessionMenuOpen()) renderSessionMenu();
-    } else if (!ownsAutosave() && !autosaveTrouble()) {
-        // (with work that is not saved, Use here would lose it: this tab stays open, and no longer saves)
-        coverTab();
-    }
-}
-window.addEventListener('storage', checkOtherTabs);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkOtherTabs(); });   // a frozen page missed the event
-
-function coverTab() {
-    if ($('other-tab')) return;
-    const cover = document.createElement('div'), text = document.createElement('span'), use = document.createElement('button');
-    cover.id = 'other-tab';
-    cover.setAttribute('role', 'alert');
-    text.textContent = 'ShadowFinder is open in another tab.';
-    use.type = 'button';
-    use.className = 'btn-primary';
-    use.textContent = 'Use here';
-    use.onclick = () => location.reload();   // this is the newest tab then
-    cover.append(text, use);
-    document.body.append(cover);
-    use.focus();
-}
-
-const PAUSED_NOTE = 'Your saved work could not be read. Autosave is paused so it is not overwritten. Export any new work (Ctrl+S), then reload to try again.';
-
-// Saved work that cannot be read or restored is kept, never deleted: nothing is written over it.
-function pauseAutosave() {
-    autosavePaused = true;
-    clearTimeout(autosaveTimer);
-    autosaveTimer = 0;
-    if (sessionMenuOpen()) renderSessionMenu();
-    showToast(PAUSED_NOTE);
-}
-
-// Looked up before every write, so a tab never writes over the work of a newer one
-const autosaveWrites = () => autosaveOn && autosaveReady && !autosavePaused && ownsAutosave() && !autosaveIsOff();
-
-// Saves shortly after the last change, and every 2 s while the changes go on without a pause.
-let autosaveSince = 0;     // when the first change still waiting for its save was made
-let autosaveRunning = 0;   // saves begun but not finished
-function scheduleAutosave() {
-    if (!autosaveWrites()) return;
-    const now = performance.now();
-    if (!autosaveTimer) autosaveSince = now;
-    clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(autosaveWrite, Math.max(0, Math.min(400, autosaveSince + 2000 - now)));
-}
-
-// The session as stored, or null when there is nothing to keep.
-function autosaveJson() {
-    return hasWork()
-        ? JSON.stringify({ json_version: SESSION_VERSION, active: tabs.indexOf(active), show: showMode,
-                           shadows: tabs.map(t => ({ ...tabToData(t), uid: t.uid })) })
-        : null;
-}
-
-function autosaveWrite() {
-    clearTimeout(autosaveTimer);
-    autosaveTimer = 0;
-    if (!autosaveWrites()) return;
-    const json = autosaveJson();
-    // (a tab still waiting for its photo keeps a stored one that could not be read this time)
-    const keep = new Set(tabs.filter(t => t.imageFile || t.pendingImage).map(t => 'img:' + t.uid));
-    let have = new Set(), freed = false;
-    autosaveRunning++;
-    autosaveTx('readwrite', store => {
-        if (json) store.put(json, 'session'); else store.delete('session');
-        store.getAllKeys().onsuccess = e => {
-            have = new Set(e.target.result);
-            have.forEach(k => { if (k !== 'session' && !keep.has(k)) { store.delete(k); freed = true; } });
-        };
-    }).finally(() => { autosaveRunning--; }).then(() => {
-        autosaveWarned = false;   // it works (again): a later failure is worth a new message
-        if (freed) tabs.forEach(t => { t.photoSaveFailed = false; });   // there is room again: try once more
-        // each photo in a write of its own: one that does not fit would take the session down with it
-        tabs.forEach(t => { if (!have.has('img:' + t.uid) && !t.photoSaveFailed) autosavePutPhoto(t); });
-    }).catch(autosaveFailed);
-}
-
-// One that failed is not tried again with every edit, only once there may be room for it.
-function autosavePutPhoto(t) {
-    if (!autosaveWrites() || !t.imageFile || !tabs.includes(t)) return;
-    // both now: the write starts later, and by then another photo may have taken its place
-    const file = t.imageFile, key = 'img:' + t.uid;
-    autosaveTx('readwrite', store => { store.put(file, key); }).catch(() => {
-        if (t.imageFile !== file || t.photoSaveFailed || !tabs.includes(t)) return;
-        t.photoSaveFailed = true;
-        showToast(`The photo of shadow ${tabIndex(t)} could not be autosaved: browser storage may be full. Its points and time are saved separately. Keep the photo file.`);
-    });
-}
-
-// A change still waiting for its save, or in one still running, is saved when the page is hidden,
-// reloaded or closed.
-// A closing page drops unfinished transactions, so the session goes first, in one of its own that
-// is committed at once; the full save (which also looks after the photos) follows if it can.
-function flushAutosave() {
-    if (!(autosaveTimer || autosaveRunning) || !autosaveWrites()) return;
-    try {
-        const tx = autosaveDbOpen.transaction('autosave', 'readwrite'), json = autosaveJson();
-        if (json) tx.objectStore('autosave').put(json, 'session'); else tx.objectStore('autosave').delete('session');
-        tx.commit?.();
-    } catch {}   // the full save below reports a failure
-    autosaveWrite();
-}
-document.addEventListener('visibilitychange', () => { if (document.hidden) flushAutosave(); });
-window.addEventListener('pagehide', flushAutosave);
-
-// Resolves to whether it worked; then there is nothing left to protect either.
-function autosaveClearStore() {
-    clearTimeout(autosaveTimer);
-    autosaveTimer = 0;
-    return autosaveTx('readwrite', store => { store.clear(); }).then(() => {
-        autosavePaused = false;
-        if (sessionMenuOpen()) renderSessionMenu();
-        return true;
-    }, () => false);
-}
-
-async function autosaveRestore() {
-    if (!autosaveOn) { await autosaveClearStore(); autosaveReady = true; return; }
-    claimAutosave();
-    try { await openAutosaveDb(); }
-    catch { autosaveReady = true; return; }   // no IndexedDB here: work without autosave (nothing can be written either)
-    let saved = null, started = [];
-    try {
-        const json = await autosaveTx('readonly', store => store.get('session'));
-        if (json != null) saved = await readSaved(json);
-    } catch { pauseAutosave(); }   // there, but not readable: the next save would replace it
-    if (saved) {
-        // what was begun while the saved session was still being read
-        started = tabs.filter(t => t.loading || tabHasWork(t));
-        showSaved(saved);
-    }
-    if (started.length) keepStarted(started);
-    autosaveReady = true;
-    scheduleAutosave();   // anything done before it was ready
-}
-
-// The shadows in a stored session, with the session itself; throws when it is not one.
-function sessionShadows(json) {
-    const data = JSON.parse(json);
-    const list = (Array.isArray(data?.shadows) ? data.shadows : []).filter(sd => sd && typeof sd === 'object');
-    if (!list.length) throw new Error('empty');
-    return { data, list };
-}
-
-// Reads all a stored session needs before anything on screen changes.
-async function readSaved(json) {
-    const { data, list } = sessionShadows(json), images = [], uids = [];
-    for (const sd of list.slice(0, MAX_OBS)) {
-        const uid = typeof sd.uid === 'string' ? sd.uid : '';
-        // a photo that cannot be read costs only that photo: its tab asks for it
-        const f = uid ? await autosaveTx('readonly', store => store.get('img:' + uid)).catch(() => null) : null;
-        images.push(f instanceof Blob ? new File([f], f.name || sd.imageFilename || 'photo', { type: f.type }) : null);
-        uids.push(uid);
-    }
-    return { data, list, images, uids };
-}
-
-// Shows it. If that fails, for whatever reason, the saved copy is kept and autosave pauses: deleting
-// it would turn an error in here into lost work. Returns whether it worked.
-function showSaved({ data, list, images, uids }) {
-    try {
-        if (data.show === 'one' || data.show === 'all') showMode = data.show;
-        applySession(list, images, data.active, uids);
-        return true;
-    } catch (err) {
-        console.error('ShadowFinder: the saved work could not be restored.', err);
-        pauseAutosave();
-        resetWorkspace();
-        return false;
-    }
-}
-
-// Puts shadows begun before the restore next to the restored ones, as far as there is room.
-function keepStarted(started) {
-    started = started.filter(t => !tabs.includes(t));
-    const kept = started.slice(0, MAX_OBS - tabs.length);
-    if (kept.length) {
-        tabs.push(...kept);
-        syncObservations();
-        switchTab(kept[0]);
-        kept.forEach(t => onInputChanged(t, { delay: 0, quiet: true }));
-    }
-    if (kept.length < started.length) {
-        showToast('Your saved session came back and uses all three shadows, so what you just added was left out. Close one (×) and add it again.');
-    }
-}
-
-// Off deletes the saved copy and holds in every open tab. On is for the work in this tab only, so not
-// while another tab has switched it on: the saved copy is the work there.
-function setAutosave(on) {
-    if (on && prefs.get(AUTOSAVE_KEY) === '1') {
-        showToast('Autosave is already on in another tab. To use it here, export this work (Ctrl+S), then reload.');
-        return;
-    }
-    autosaveOn = on;
-    prefs.set(AUTOSAVE_KEY, on ? '1' : '0');
-    if (on) {
-        claimAutosave();
-        autosaveAgain();
-        showToast(autosavePaused ? PAUSED_NOTE : 'Autosave on: your work is kept in this browser.', autosavePaused ? undefined : 'success');
-        return;
-    }
-    autosaveClearStore().then(ok => {
-        if (autosaveOn) { autosaveWrite(); return; }   // switched on again meanwhile
-        if (ok) showToast('Autosave off: the saved copy was deleted.', 'success');
-        else showToast('Autosave off, but the saved copy could not be deleted. Clear this site\'s data in the browser.');
-    });
-}
-function autosaveAgain() {
-    autosaveWarned = false;
-    tabs.forEach(t => { t.photoSaveFailed = false; });
-    autosaveWrite();
-}
 // Back to one empty shadow and the view of a fresh start.
 function resetWorkspace() {
     tabs.forEach(t => { cancelCalc(t); removeExifGps(t); });
@@ -3469,21 +3293,8 @@ function resetWorkspace() {
     loadTabIntoUI();
 }
 
-function clearSaved() {
-    if (!ownsAutosave()) return showToast('ShadowFinder is open in another tab: clear the saved session there.');
-    if (!confirm((autosavePaused ? 'Your saved work could not be read. Clear deletes it for good.\n\n' : '') +
-                 'Delete the saved session and start empty? This cannot be undone.')) return;
-    autosaveClearStore().then(ok => {
-        if (!ok) return showToast('The saved session could not be deleted.');
-        resetWorkspace();
-        autosaveWrite();   // a save that was still running may have put something back
-        showToast('Saved session cleared.', 'success');
-    });
-}
-
 // ---- the session menu (☰ at the right end of the input bar) ----
 
-const sessionMenuOpen = () => $('session-menu').style.display !== 'none';
 function renderSessionMenu() {
     const menu = $('session-menu');
     menu.innerHTML = '';
@@ -3500,15 +3311,14 @@ function renderSessionMenu() {
         if (enabled) it.addEventListener('click', () => { close(); action(); });
         menu.appendChild(it);
     };
-    const switchRow = (label, title, checked, onChange, extra = '') => {
+    const switchRow = (label, title, checked, onChange) => {
         const r = document.createElement('div');
         r.className = 'session-switch';
         r.title = title;
         const id = 'sw-' + label.toLowerCase().replace(/\W+/g, '-');
-        r.innerHTML = `<label for="${id}">${label}</label><span class="session-row-end">${extra}<input type="checkbox" id="${id}" class="adjust-switch" role="switch" ${checked ? 'checked' : ''}></span>`;
+        r.innerHTML = `<label for="${id}">${label}</label><span class="session-row-end"><input type="checkbox" id="${id}" class="adjust-switch" role="switch" ${checked ? 'checked' : ''}></span>`;
         r.querySelector('input').addEventListener('change', e => onChange(e.target.checked));
         menu.appendChild(r);
-        return r;
     };
 
     section('File');
@@ -3523,12 +3333,6 @@ function renderSessionMenu() {
         n.textContent = 'Photos go into the file with their GPS data; it gets much bigger.';
         menu.appendChild(n);
     }
-
-    section('This browser');
-    const row = switchRow('Autosave', 'Keep the work in this browser so a refresh does not lose it. Off deletes the saved copy.',
-        autosaveOn, on => { setAutosave(on); renderSessionMenu(); },
-        `<button type="button" class="btn-clear-saved" ${autosaveOn && ownsAutosave() && (hasWork() || autosavePaused) ? '' : 'disabled'} title="Delete the saved session and start empty">Clear</button>`);
-    row.querySelector('button').addEventListener('click', () => { close(); clearSaved(); });
 
     section('Demo');
     entry('Patriot, Germany', 'Load the demo photo; mark the teal box and its shadow', true, loadDemo);
@@ -3629,7 +3433,7 @@ function makeSplitter(handle, box, { cssVar, key, minA = 560, minB = 420, start 
 // ---- START ----
 
 loadTabIntoUI();
-autosaveRestore().then(startIdleSpin);   // spins only when nothing was restored
+startIdleSpin();
 
 // Until the first band, the map shows the day and night of this moment; the terminator moves
 // 0.25° a minute, so a repaint each minute keeps it current (renderBands repaints only then).

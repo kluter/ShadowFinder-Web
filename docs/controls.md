@@ -89,8 +89,6 @@ The **☰** menu at the right end of the input bar:
 | **Import…** | Open a session file (`.json`). It replaces the current shadows |
 | **Export this shadow** / **Export all** (`Ctrl+S`) | Save the selected shadow, or all of them, as a `.json` file |
 | **Include photos** | Put each photo into the exported file, unchanged (EXIF and GPS included), so an import does not ask for it. The file gets about a third bigger than the photos. Off: the file has neither the photos nor their GPS position and camera data, only the EXIF times |
-| **Autosave** | Keep the work in this browser, so a refresh does not lose it. Off deletes the saved copy. Two tabs, or saved work that cannot be read: see [privacy.md](privacy.md#autosave-keeps-your-work-in-this-browser) |
-| **Clear** | Delete the saved copy and start empty, in **Overlap** |
 | **Demo** | Load the demo photo |
 
 Without the photos, an imported session keeps the points and the time and asks you to drop each photo again; the bands are on the map before you do. A photo with another file name is accepted, with a warning, since the points were set on the original.

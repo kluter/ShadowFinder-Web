@@ -348,8 +348,6 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
 .session-switch label { cursor: pointer; }
 .session-switch label:hover { color: #fff; }
 .session-row-end { display: flex; align-items: center; gap: 10px; }
-.btn-clear-saved { font-size: 11px; padding: 4px 10px; }
-.btn-clear-saved:not(:disabled):hover { color: #e03c3c; border-color: #e03c3c; }
 .session-note { padding: 0 12px 7px; max-width: 240px; font-size: 11px; line-height: 1.35; color: #8a7a2a; white-space: normal; }
 
 /* ---- NEXT-STEP HINT: centred at the bottom of the photo (as in TracePoint) ---- */
@@ -457,6 +455,16 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
 }
 .layer-item:hover  { background: #222; color: #fff; }
 .layer-item.active { color: var(--accent); background: var(--accent-bg); }
+.layer-sep { height: 1px; margin: 4px 0; background: #2a2a2a; }
+.layer-check { display: flex; align-items: center; gap: 8px; }
+.layer-check::before {
+    content: ''; width: 12px; height: 12px; flex-shrink: 0; box-sizing: border-box;
+    border: 1.5px solid #666; border-radius: 3px;
+}
+.layer-check.checked::before {
+    border-color: var(--accent);
+    background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpolyline points='2.5,6.2 5,8.5 9.5,3.5' fill='none' stroke='%23111' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px no-repeat;
+}
 #map-panel .panel-header #projection-toggle { margin-right: auto; }
 
 #btn-github {
@@ -703,16 +711,13 @@ a.map-ctx-item { text-decoration: none; }
 .maplibregl-ctrl-attrib a { color: #aaa; }
 .maplibregl-canvas:focus { outline: none; }
 
-button.btn-primary { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
-
-/* Over the whole page: the map cannot start (createMap in script.js), or a newer tab is open (coverTab) */
-#start-error, #other-tab {
+/* Over the whole page: the map cannot start (createMap in script.js) */
+#start-error {
     position: fixed; inset: 0; z-index: 6000;
     display: flex; align-items: center; justify-content: center;
     padding: 24px max(24px, calc(50vw - 260px));
     background: #0a0a0a; color: var(--accent); font-size: 15px; line-height: 1.6;
 }
-#other-tab { flex-direction: column; gap: 14px; }
 
 /* ---- TOAST ---- */
 #toast-container {
