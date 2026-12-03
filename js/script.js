@@ -387,6 +387,18 @@ async function setTileSet(id) {
         item.onclick = () => { setTileSet(set.id); open(false); };
         menu.appendChild(item);
     });
+    // On top of any base map: the night lights, switched on and off (the menu stays open).
+    const sep = document.createElement('div');
+    sep.className = 'layer-sep';
+    menu.appendChild(sep);
+    const lights = document.createElement('div');
+    lights.id = 'night-lights-item';
+    lights.className = 'layer-item layer-check';
+    lights.setAttribute('role', 'menuitemcheckbox');
+    lights.textContent = 'Night lights';
+    lights.title = 'City lights on the night side (NASA Black Marble)';
+    lights.onclick = e => { e.stopPropagation(); setNightLights(!nightLightsOn); };
+    menu.appendChild(lights);
     btn.addEventListener('click', e => { e.stopPropagation(); open(menu.style.display === 'none'); });
     document.addEventListener('click', e => { if (!$('basemap-wrap').contains(e.target)) open(false); });
     map.on('mousedown', () => open(false));
@@ -2132,7 +2144,11 @@ function paintBandImage(grids) {
 // interpolated per pixel; the edge fades across ±0.5° of altitude.
 const DAY_IMG_W = 720, DAY_IMG_H = 720;   // Mercator from +85.05° to −85.05° is square
 let dayImgFor = null;
-function paintDaylightImage(epochMs) {
+// The sun's altitude (degrees) at every pixel of the daylight image, for one moment. The
+// daylight wash and the night-lights mask both read it, so it is kept for the last moment.
+let sunAltFor = null, sunAltPx = null;
+function sunAltImage(epochMs) {
+    if (sunAltFor === epochMs) return sunAltPx;
     const sun = sunAt(epochMs);
     const NLAT = 181, NLON = 361;   // 1° samples, -90..90 × -180..180
     const alt = new Float32Array(NLAT * NLON);
@@ -2141,8 +2157,7 @@ function paintDaylightImage(epochMs) {
             alt[a * NLON + o] = Math.asin(sinSunAlt(sun, a - 90, o - 180)) / D2R;
         }
     }
-    const img = new ImageData(DAY_IMG_W, DAY_IMG_H);
-    const d = img.data;
+    const out = new Float32Array(DAY_IMG_W * DAY_IMG_H);
     const top = Math.PI;   // mercY(MERC_MAX_LAT)
     for (let py = 0; py < DAY_IMG_H; py++) {
         const lat = latOfMercY(top - (py + 0.5) / DAY_IMG_H * 2 * top);
@@ -2150,13 +2165,103 @@ function paintDaylightImage(epochMs) {
         for (let px = 0; px < DAY_IMG_W; px++) {
             const fo = (px + 0.5) / DAY_IMG_W * 360, o0 = Math.floor(fo), to = fo - o0;
             const i00 = a0 * NLON + o0;
-            const v = (alt[i00] * (1 - to) + alt[i00 + 1] * to) * (1 - ta) +
-                      (alt[i00 + NLON] * (1 - to) + alt[i00 + NLON + 1] * to) * ta;
-            putShade(d, (py * DAY_IMG_W + px) * 4, Math.min(1, Math.max(0, v + 0.5)));
+            out[py * DAY_IMG_W + px] = (alt[i00] * (1 - to) + alt[i00 + 1] * to) * (1 - ta) +
+                                       (alt[i00 + NLON] * (1 - to) + alt[i00 + NLON + 1] * to) * ta;
         }
     }
+    sunAltFor = epochMs; sunAltPx = out;
+    return out;
+}
+function paintDaylightImage(epochMs) {
+    const alt = sunAltImage(epochMs);
+    const img = new ImageData(DAY_IMG_W, DAY_IMG_H);
+    const d = img.data;
+    for (let i = 0; i < alt.length; i++) putShade(d, i * 4, Math.min(1, Math.max(0, alt[i] + 0.5)));
     return img;
 }
+
+// ---- Night lights ----
+// NASA's Black Marble (VIIRS, 2016), on the night side only. assets/night-lights.png is one Web
+// Mercator world image of the lights alone, transparent between them so the base map shows
+// (made by tools/make-night-lights.ps1, and served with the app: no request to another host).
+// A mask from the sun's altitude keeps only the night side, the lights coming on through civil
+// twilight (sun 0° to −6°).
+const NIGHT_LAYER = 'night-lights';
+const NIGHT_SRC = 'assets/night-lights.png';
+const NIGHT_ATTRIBUTION = 'Night lights: NASA Black Marble';
+let nightLightsOn = prefs.get('sf-night-lights') !== 'off';
+let nightLights = null;      // promise of the lights image, loaded the first time they are shown
+let nightImgFor = null;
+
+function loadNightLights() {
+    if (nightLights) return nightLights;
+    nightLights = new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error('night lights image'));
+        img.src = NIGHT_SRC;
+    });
+    nightLights.catch(() => { nightLights = null; });   // a later render may try again
+    return nightLights;
+}
+
+// The lights of one moment: the lights image with the day side masked away.
+function paintNightImage(lights, epochMs) {
+    const alt = sunAltImage(epochMs);
+    const mask = document.createElement('canvas');
+    mask.width = DAY_IMG_W; mask.height = DAY_IMG_H;
+    const m = new ImageData(DAY_IMG_W, DAY_IMG_H);
+    for (let i = 0; i < alt.length; i++) m.data[i * 4 + 3] = Math.min(1, Math.max(0, -alt[i] / 6)) * 255;
+    mask.getContext('2d').putImageData(m, 0, 0);
+    const c = document.createElement('canvas');
+    c.width = c.height = lights.naturalWidth;
+    const g = c.getContext('2d');
+    g.drawImage(lights, 0, 0);
+    g.globalCompositeOperation = 'destination-in';
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(mask, 0, 0, c.width, c.height);
+    return c;
+}
+
+// Shows the night lights for the moment of the daylight wash (none when there is no moment).
+async function renderNightLights(dayMs) {
+    if (!nightLightsOn || dayMs == null) { showLayer(NIGHT_LAYER, false); return; }
+    if (nightImgFor === dayMs && map.getLayer(NIGHT_LAYER)) { showLayer(NIGHT_LAYER, true); return; }
+    let lights;
+    try { lights = await loadNightLights(); } catch { showLayer(NIGHT_LAYER, false); return; }
+    // the moment, or the switch, may have changed while the tiles loaded
+    if (!nightLightsOn || dayImgFor !== dayMs) return;
+    const image = paintNightImage(lights, dayMs);
+    if (map.getSource(NIGHT_LAYER)) {
+        map.getSource(NIGHT_LAYER).updateImage({ image });
+    } else {
+        // above the daylight wash (which darkens the night side on the light maps), below the results
+        map.addSource(NIGHT_LAYER, { type: 'image', coordinates: DAY_COORDS });
+        // an image source takes no attribution option, but the attribution control reads this field
+        map.getSource(NIGHT_LAYER).attribution = NIGHT_ATTRIBUTION;
+        map.getSource(NIGHT_LAYER).updateImage({ image });
+        const before = firstResultLayer();
+        map.addLayer({
+            id: NIGHT_LAYER, type: 'raster', source: NIGHT_LAYER,
+            paint: { 'raster-opacity': 0.95, 'raster-fade-duration': 0, 'raster-resampling': 'linear' },
+        }, before && map.getLayer(before) ? before : undefined);
+    }
+    nightImgFor = dayMs;
+    showLayer(NIGHT_LAYER, true);
+}
+
+function setNightLights(on) {
+    nightLightsOn = on;
+    prefs.set('sf-night-lights', on ? 'on' : 'off');
+    syncNightLightsItem();
+    renderBands();   // repaints only what changed, and shows or hides the lights with the moment
+}
+function syncNightLightsItem() {
+    const item = $('night-lights-item');
+    item.classList.toggle('checked', nightLightsOn);
+    item.setAttribute('aria-checked', String(nightLightsOn));
+}
+syncNightLightsItem();
 
 // Adds or updates an image layer. New layers go below `beforeId` when that exists.
 function setImageLayer(id, coords, image, beforeId, resampling = 'nearest') {
@@ -2232,6 +2337,7 @@ async function renderBands() {
     } else {
         showLayer(DAY_LAYER, false);
     }
+    renderNightLights(dayMs);
     if ($('layers-card').style.display !== 'none') renderLayersCard();
     refreshPinPopup();
 }
