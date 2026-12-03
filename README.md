@@ -33,7 +33,7 @@ The original is brilliant, but getting a result takes work: a Google sign-in for
 | **Combining shots** | one shadow, one band | up to three timed shots of the same place; their overlap pins it |
 | **Checking a place** | none | paste coordinates to see if they fall in the band; right-click to open the spot in Google Maps, Google Earth, [TracePoint](https://github.com/kluter/TracePoint) and more |
 | **Taking it further** | the `PNG` | export to Google Earth (`KMZ`) and GIS (`GeoTIFF`, `GeoJSON`), see [docs/export.md](docs/export.md) |
-| **Saving work** | the notebook | session files with optional photos, and autosave in the browser |
+| **Saving work** | the notebook | session files with optional photos |
 
 ---
 
@@ -106,7 +106,7 @@ Drop the first photo and mark its shadow. Then drop the second (it opens a new s
 
 - **Your photos never leave your machine.** No request carries image data. Check it in DevTools → Network.
 - **The only requests are map tiles** (Esri, OpenStreetMap). They carry no image or session data, but tile coordinates do reveal the area you are looking at.
-- **Autosave keeps your shadows and photos in this browser** (`IndexedDB`), never anywhere else. Switch it off in the ☰ menu for sensitive material; **Clear** deletes the saved copy.
+- **Nothing of your work is stored in the browser.** Shadows and photos live in the open page only; export a session file to keep them. The browser asks before a page with shadows is left.
 - **Right-click links** (Google, Bing, TracePoint and others) contact those sites only when you click one.
 - **Imported files cannot run code.** The code is plain, unminified JavaScript with two pinned, bundled libraries ([MapLibre GL JS](https://maplibre.org/), [exifr](https://github.com/MikeKovarik/exifr)); nothing loads from a CDN.
 

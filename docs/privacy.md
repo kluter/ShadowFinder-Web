@@ -21,31 +21,22 @@ A photo is drawn into a `<canvas>` and its EXIF is read in memory. No request ca
 - **Pasted coordinates.** The app never reads the clipboard on its own; text arrives only when you paste. It is parsed in the browser and no geocoder is contacted.
 - **Exports.** KMZ, GeoTIFF, GeoJSON and session files are built in the browser and downloaded. Nothing is uploaded. A session file carries the photos and their GPS position and camera data only with **Include photos** on, and only for shadows whose photo is in the file; otherwise, only the capture times from the EXIF.
 
-## Autosave keeps your work in this browser
+## Your work stays in the page
 
-So that a refresh does not lose work, ShadowFinder Web saves the shadows **and their photos** in this browser's `IndexedDB`. Nothing is uploaded or synced: the copy exists only in this browser profile on this machine, and anyone who can use that profile can open the app and see it.
+ShadowFinder Web keeps nothing of your work in the browser: no shadows, no photos, no pins. They exist only in the open page, and a reload or a closed tab ends them. While shadows are open, the browser asks before you leave the page. To keep the work, export it (☰ menu, `Ctrl+S`).
 
-- **Autosave off** (☰ menu) deletes the saved copy at once and stores nothing from then on, in every open tab of the app. Use it for sensitive material, and wait for the message: if the copy cannot be deleted, the app says so.
-- **Clear** (☰ menu) deletes the saved copy and empties the workspace.
-- **If the saved work cannot be read or restored**, it is kept and autosave pauses, so nothing overwrites it. New work is not saved meanwhile: export it, then reload to try again. **Autosave off** and **Clear** still delete the saved copy, which ends the pause.
-- **A photo too big for the browser's storage** is not saved, and the app says so. Its points and time are saved separately. In a private window, Edge can refuse those too after a photo of about 5 MB or more did not fit: if the app says that autosave failed, export your work.
-- A private window works as usual; the browser deletes the copy when the window closes.
-- **One tab at a time:** a new tab of the app loads the saved work and saves from then on. The tab before is covered until you click **Use here**, which reloads it with the latest saved work. So there is only ever one version. A tab whose own work could not be saved is not covered, so you can still export that work, but it no longer saves.
-- **Autosave on** saves the work of that tab only, so it is refused while another tab has it on.
+Earlier versions saved the work, photos included, in the browser's `IndexedDB`. This version deletes that copy when it starts.
 
-Coordinate pins and GPS pins are not saved. Besides that, `localStorage` holds five settings and the random ID of the tab that saves. `sessionStorage` and cookies are unused.
+`localStorage` holds five settings, nothing else. `IndexedDB`, `sessionStorage` and cookies are unused.
 
 ```javascript
 // Verify in DevTools → Application → Storage
 // localStorage:  { "sf-tileset": "dark" }        ← base map
+//                { "sf-night-lights": "off" }    ← night lights off (on when missing)
 //                { "sf-projection": "globe" }    ← globe or 2D
 //                { "sf-split": "50.00" }         ← width of the photo side in percent
-//                { "sf-autosave": "1" }          ← autosave on/off
 //                { "sf-export-photos": "1" }     ← "Include photos" on/off
-//                { "sf-tab": "m4k2x9q1ab3" }     ← the tab that saves: a random ID, new with each page load
-// IndexedDB:     shadowfinder → autosave         ← "session" (the shadows, as in an export) + one "img:…" per photo
-//                                                  empty while autosave is off
-// sessionStorage: empty · Cookies: none
+// IndexedDB: none · sessionStorage: empty · Cookies: none
 ```
 
 ## Imported files cannot run code
@@ -71,5 +62,5 @@ This tool was developed with AI assistance. That is disclosed because the [risks
 
 - **Map tiles reveal the area you view.** Tile requests encode the map coordinates, so a tile server can infer where you are looking. Use a VPN or Tor if that matters.
 - **The map worker is outside the page's CSP.** MapLibre fetches tiles from a Web Worker, and a `<meta>` CSP does not reach workers. The worker is bundled code that requests only the tile URLs in `js/script.js`; to enforce it in the browser too, serve the site with the same policy as an HTTP `Content-Security-Policy` header.
-- **Saved work and exported files are not encrypted.** Session files (especially with photos, which keep their GPS) and the autosaved copy are plaintext. Treat them like any other sensitive material.
+- **Saved work and exported files are not encrypted.** Session files (especially with photos, which keep their GPS) are plaintext. Treat them like any other sensitive material.
 - **Browser and OS trust.** If your browser or system is compromised, no web app can protect you.
