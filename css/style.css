@@ -271,6 +271,16 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
 .hl-field.q-good { border-color: #2f6a4a; }
 .hl-field.q-warn { border-color: var(--accent-dim); }
 .hl-field.q-bad  { border-color: #7a2a2a; }
+/* Sun elevation: optional, so its box is dashed while it is empty; a value worked out from H and L
+   (or the points) is shown dimmed, a typed one like H and L */
+.hl-or { font-size: var(--label-text); color: #555; margin: 0 2px; }
+.sun-field { gap: 2px; }
+.sun-field:not(.filled) { border-style: dashed; }
+.sun-field label { margin-right: 2px; }
+.sun-field .hl-input { width: 50px; }
+.sun-field .hl-input.derived { color: #8a8a8a; }
+.sun-deg { font-size: var(--ctl-text); color: #777; }
+.sun-field:not(.filled) .sun-deg { visibility: hidden; }
 /* angle in the H/L field — green when ~perpendicular, warning colours otherwise (click for why) */
 .measure-angle { font-size: var(--ctl-text); font-variant-numeric: tabular-nums; font-weight: 600; cursor: pointer; margin-left: 2px; }
 .measure-angle.zone-good { color: #4caf7d; }

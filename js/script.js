@@ -430,6 +430,7 @@ function newTab() {
         exifDt: null,       // the capture time as EXIF gave it ({ dt, mode }), to tell an edited time
         points: [],         // up to 3: [{x,y}] in image pixels
         h: '', l: '',       // typed height / shadow length (used when there are no 3 points)
+        a: '',              // typed sun elevation in degrees, instead of h / l (typing one clears the other)
         dt: { y: '', mo: '', d: '', h: '', mi: '', s: '' },
         mode: 'utc',        // 'utc' | 'local'
         result: null,       // { id, label, baseEpochMs, mode, h, s, grid } once calculated
@@ -1036,7 +1037,15 @@ function parseNum(s) {
 const ambiguousNum = s => /^[1-9]\d{0,2}[.,]\d{3}$/.test(String(s).trim());
 
 // Separators that make no number ("1,2,3"); only typed values count, not while there are three points.
-const unreadableValue = t => t.points.length === 3 ? '' : [t.h, t.l].find(v => /[.,].*[.,]/.test(v) && parseNum(v) == null) || '';
+const unreadableValue = t => t.points.length === 3 ? '' : [t.h, t.l, t.a].find(v => /[.,].*[.,]/.test(v) && parseNum(v) == null) || '';
+
+// The typed sun elevation in degrees, or null. Above the horizon and below the zenith: at 90° there
+// is no shadow at all.
+function sunAngle(t) {
+    const a = parseNum(t.a);
+    return a != null && a < 90 ? a : null;
+}
+const sunAngleOutOfRange = t => t.points.length !== 3 && parseNum(t.a) != null && sunAngle(t) == null;
 
 // The typed value whose reading changes the result, or ''. With both ambiguous the ratio is the
 // same either way.
@@ -1045,7 +1054,8 @@ function doubtfulValue(t) {
     return h === l ? '' : h ? t.h : t.l;
 }
 
-// Height and shadow length of a tab: from its three points, else from the typed values.
+// Height and shadow length of a tab: from its three points, else from the typed sun elevation (as
+// the ratio it gives), else from the typed height and length.
 function getMeasurements(t) {
     if (t.points.length === 3) {
         const [b, top, tip] = t.points;
@@ -1057,6 +1067,10 @@ function getMeasurements(t) {
         const cross = Math.abs(vObj.x * vShad.y - vObj.y * vShad.x);
         const dot   = vObj.x * vShad.x + vObj.y * vShad.y;
         return { h, s, angleDeg: Math.atan2(cross, dot) * 180 / Math.PI, fromPoints: true };
+    }
+    if (t.a !== '') {
+        const a = sunAngle(t);
+        return a ? { h: Math.tan(a * Math.PI / 180), s: 1, fromPoints: false, fromSun: true } : null;
     }
     const h = parseNum(t.h), s = parseNum(t.l);
     return h && s ? { h, s, fromPoints: false } : null;
@@ -1093,13 +1107,29 @@ function applyAngleWarning(angleDeg) {
 // H / L fields: they show the measured pixels once three points are set (read-only), and are
 // typed values otherwise.
 const MAX_NUM = 40;   // characters in H or L, the same for typing and for a session file
-const inputH = $('input-h'), inputL = $('input-l');
+const inputH = $('input-h'), inputL = $('input-l'), inputSun = $('input-sun');
+
+// The sun field: the typed elevation, or the one H and L (or the points) give, shown dimmed.
+function updateSunField(t, m) {
+    const field = $('sun-field');
+    const typed = t.points.length !== 3 && t.a !== '';
+    const derived = !typed && m ? (Math.atan2(m.h, m.s) * 180 / Math.PI).toFixed(1) : '';
+    const value = typed ? t.a : derived;
+    // not while it is being typed in: the typed text stays as it is
+    if (inputSun.value !== value && !(typed && document.activeElement === inputSun)) inputSun.value = value;
+    inputSun.readOnly = t.points.length === 3;
+    inputSun.classList.toggle('derived', !typed && !!derived);
+    field.classList.toggle('filled', value !== '');
+    field.classList.toggle('q-bad', typed && (sunAngleOutOfRange(t) || unreadableValue(t) === t.a));
+}
+
 function updateMeasureUI() {
     const t = active;
     const field = $('hl-field');
     const angEl = $('measure-angle');
     const m = getMeasurements(t);
-    $('btn-reset').disabled = !(t.points.length || t.h !== '' || t.l !== '');
+    updateSunField(t, m);
+    $('btn-reset').disabled = !(t.points.length || t.h !== '' || t.l !== '' || t.a !== '');
     field.classList.remove('q-good', 'q-warn', 'q-bad', 'measured');
     if (m && m.fromPoints) {
         inputH.value = Math.round(m.h) + ' px';
@@ -1122,7 +1152,7 @@ function updateMeasureUI() {
         if (inputL.value !== t.l) inputL.value = t.l;
         angEl.hidden = true;
         setStickyToast(null);
-        if (unreadableValue(t)) field.classList.add('q-bad');
+        if (unreadableValue(t) && unreadableValue(t) !== t.a) field.classList.add('q-bad');
         else if (m && doubtfulValue(t)) field.classList.add('q-warn');
     }
 }
@@ -1139,6 +1169,7 @@ $('measure-angle').addEventListener('click', () => {
         if (el.readOnly) return;
         el.value = el.value.replace(/[^\d.,]/g, '').slice(0, MAX_NUM);
         active[key] = el.value;
+        active.a = '';   // typed H and L replace a typed sun elevation
         onInputChanged(active);
     });
     // Flow: Enter moves on — height → length → capture time.
@@ -1149,6 +1180,23 @@ $('measure-angle').addEventListener('click', () => {
         else if (dtEpoch(active) == null) focusFirstEmptySeg();
         else el.blur();
     });
+});
+
+// The sun field: a typed elevation replaces typed H and L. The value H and L give is selected on
+// focus, so typing replaces it.
+inputSun.addEventListener('focus', () => { if (!inputSun.readOnly) inputSun.select(); });
+inputSun.addEventListener('input', () => {
+    if (inputSun.readOnly) return;
+    inputSun.value = inputSun.value.replace(/[^\d.,]/g, '').slice(0, MAX_NUM);
+    active.a = inputSun.value;
+    active.h = active.l = '';
+    onInputChanged(active);
+});
+inputSun.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (dtEpoch(active) == null) focusFirstEmptySeg();
+    else inputSun.blur();
 });
 
 // ---- CAPTURE DATE & TIME ----
@@ -1672,7 +1720,7 @@ $('btn-exif').addEventListener('click', e => {
 function resetMeasurement() {
     const t = active;
     t.points.length = 0;
-    t.h = ''; t.l = '';
+    t.h = ''; t.l = ''; t.a = '';
     t.result = null; t.noMatch = false; t.framed = false;
     cancelCalc(t);
     syncObservations();
@@ -1733,7 +1781,7 @@ function updateDropOverlay() {
           `<button id="btn-browse" type="button">Browse</button>` +
           `<span class="drop-or">or</span>` +
           `<button id="btn-demo-link" type="button">Try the Demo</button>` +
-          `<span class="drop-note">No photo? Type the height and shadow length above.</span>`;
+          `<span class="drop-note">No photo? Type the height and shadow length above, or the sun elevation.</span>`;
 }
 overlay.addEventListener('click', e => {
     if (e.target.id === 'btn-browse') $('file-picker').click();
@@ -1756,7 +1804,8 @@ function guideStatus() {
     const m = getMeasurements(t);
     const unreadable = unreadableValue(t);
     if (unreadable) return { idx: t.img ? 2 : 0, hint: `${unreadable} is not a number · type it like 1234.5`, cls: 'bad' };
-    if (!t.img && !m) return { idx: 0, hint: 'Drop or paste an image, or browse · no photo? type H and L above' };
+    if (sunAngleOutOfRange(t)) return { idx: t.img ? 2 : 0, hint: 'The sun elevation is between 0° and 90° · type it in degrees', cls: 'bad' };
+    if (!t.img && !m) return { idx: 0, hint: 'Drop or paste an image, or browse · no photo? type H and L above, or the sun elevation' };
     if (dtEpoch(t) == null) {
         return dtFilled(t) ? { idx: 1, hint: 'That date or time does not exist · check it', cls: 'bad' }
                            : { idx: 1, hint: 'Enter the capture date and time' };
@@ -2624,7 +2673,7 @@ function updateSunReadout() {
     const alt = Math.atan2(r.h, r.s) * RAD;
     const radiusKm = Math.round((90 - alt) * 111.2 / 10) * 10;   // 1° of arc ≈ 111.2 km
     const parts = [
-        ['<em>Sun </em>elevation', `${alt.toFixed(1)}°`, 'How high the sun stood above the horizon, from the height / shadow ratio'],
+        ['<em>Sun </em>elevation', `${alt.toFixed(1)}°`, 'How high the sun stood above the horizon, from the height / shadow ratio or as typed'],
     ];
     // a Local band is not a single ring
     if (r.mode === 'utc') parts.push(['<em>Ring </em>radius', `${radiusKm.toLocaleString('en')} km`, 'Distance from the point where the sun stood straight overhead to the band']);
@@ -3127,7 +3176,7 @@ function tabToData(t) {
         name: `Shadow ${tabIndex(t)}`,
         imageFilename: t.fileName || t.pendingImage || null,
         points: t.points.map(p => ({ x: +p.x.toFixed(2), y: +p.y.toFixed(2) })),
-        height: t.h, length: t.l,
+        height: t.h, length: t.l, sunElevation: t.a,
         time: { ...t.dt }, mode: t.mode,
         exif: exifToData(t.exif),
         adjust: { ...t.adjust },
@@ -3181,7 +3230,7 @@ function tabFromData(sd) {
         const text = finite(v) && v > 0 ? v.toLocaleString('en', { useGrouping: false, maximumFractionDigits: 20 }) : v;
         return typeof text === 'string' && text.length <= MAX_NUM && /^[\d.,]*$/.test(text) ? text : '';
     };
-    t.h = num(sd.height); t.l = num(sd.length);
+    t.h = num(sd.height); t.l = num(sd.length); t.a = num(sd.sunElevation);
     if (sd.time && typeof sd.time === 'object') {
         SEGS.forEach(s => {
             const v = sd.time[s];
@@ -3222,7 +3271,7 @@ function applySession(list, images = [], activeIndex = 0) {
     });
 }
 
-const tabHasWork = t => t.img || t.pendingImage || t.points.length || t.h || t.l || SEGS.some(s => t.dt[s]);
+const tabHasWork = t => t.img || t.pendingImage || t.points.length || t.h || t.l || t.a || SEGS.some(s => t.dt[s]);
 const hasWork = () => tabs.some(tabHasWork);
 
 function downloadJSON(data, filename) {
