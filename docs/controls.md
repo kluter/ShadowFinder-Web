@@ -37,6 +37,8 @@ The **∠** readout next to H and L is the angle between object and shadow. Gree
 
 Without a photo, type **H** (object height) and **L** (shadow length) in any unit: only their ratio matters. Both `1.5` and `1,5` work, and so do thousands like `1,234.5`. A single separator is always the decimal sign: `1,000` is read as 1, and the app says so when that can change the result. With three points, the fields show the measured pixels. `Enter` moves on: H → L → time. **Reset** (↺ next to the fields) clears the points or the typed values.
 
+**SUN** (optional, after *or*) takes the sun's elevation in degrees instead, as the original's `angle_to_sun` does: above 0° and below 90°. Typing it clears H and L, and typing H or L clears it. Once H and L (or the three points) are set, the field shows the elevation they give, dimmed; type over it to use your own.
+
 ## Capture time
 
 | Input | Action |
@@ -62,7 +64,7 @@ Without a photo, type **H** (object height) and **L** (shadow length) in any uni
 | Day/night shade | Before the first band: day and night right now, updated every minute. After: the selected shadow's capture moment (UTC times only) |
 | Drag / scroll / right-drag | Move / zoom / rotate and tilt |
 | **Paste coordinates…** | Pin a place (formats below). The pin says which bands cover it |
-| Sun readout | Sun elevation from your H / L ratio, and the ring's radius (UTC times only) |
+| Sun readout | Sun elevation (from your H / L ratio, or as typed), and the ring's radius (UTC times only) |
 | **Centre on the ring** (top left of the map, above *Let it spin*) | Turn the map to where the sun stood straight overhead. Greyed out until there is a band with a UTC time |
 | **Selected / Overlap** | With two or more bands, or while **Selected** hides the only one: show only the selected shadow's band, or every band plus their overlap |
 | **Layers** | An opacity slider per band, for the overlap and for the day/night shade. Double-click a slider to reset it |
@@ -108,7 +110,7 @@ Plain JSON. Bands are not stored; they are recalculated on import.
       "name": "Shadow 1",
       "imageFilename": "photo.jpg",
       "points": [{ "x": 812.5, "y": 1034 }, { "x": 812, "y": 741.25 }, { "x": 1120, "y": 1040 }],
-      "height": "", "length": "",
+      "height": "", "length": "", "sunElevation": "",
       "time": { "y": "2024", "mo": "04", "d": "14", "h": "13", "mi": "44", "s": "49" },
       "mode": "utc",
       "exif": { "DateTimeOriginal": "2024:04:14 13:44:49" },
@@ -120,7 +122,7 @@ Plain JSON. Bands are not stored; they are recalculated on import.
 }
 ```
 
-`points` are in photo pixels (base, top, shadow tip); after a damaged one, the rest are dropped. `height` and `length` are the typed values, used when there are no three points. `image` is there only with *Include photos*, and so are the camera and GPS fields in `exif`. Every field is checked on import and anything unexpected is dropped.
+`points` are in photo pixels (base, top, shadow tip); after a damaged one, the rest are dropped. `height` and `length` are the typed values, used when there are no three points; `sunElevation` is a typed elevation in degrees, used instead of them (older files without it still open). `image` is there only with *Include photos*, and so are the camera and GPS fields in `exif`. Every field is checked on import and anything unexpected is dropped.
 
 ## Keyboard
 

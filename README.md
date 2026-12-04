@@ -50,7 +50,7 @@ The original is brilliant, but getting a result takes work: a Google sign-in for
 3. **Check the time** and pick **UTC** or **Local**. The band appears as soon as the input is complete.
 4. **Narrow it down:** **+** adds the same place at another time. Where the bands overlap is the spot.
 
-No photo? Type the object's height **H** and shadow length **L** (any unit, only the ratio matters) and the time.
+No photo? Type the object's height **H** and shadow length **L** (any unit, only the ratio matters) and the time. Or, if you know it, type the sun's elevation in degrees in the optional **SUN** field instead.
 
 > New here? Click **Try the demo** and mark the teal box: its base, its top, then the tip of its shadow.
 
