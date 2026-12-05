@@ -91,12 +91,12 @@ One shadow gives a band that wraps the globe. The **same place** at two differen
 
 | Shadow | Photo | Date and time |
 |---|---|---|
-| 1 | [20230808_091953195.jpg](assets/DEMO_20230808_091953195.jpg) | `2023-08-08 09:19:53 UTC` |
-| 2 | [20240414_134449138.jpg](assets/DEMO_20240414_134449138.jpg) | `2024-04-14 13:44:49 UTC` |
+| 1 | [20230808_091953195.jpg](assets/demo_20230808_091953195.jpg) | `2023-08-08 09:19:53 UTC` |
+| 2 | [20240414_134449138.jpg](assets/demo_20240414_134449138.jpg) | `2024-04-14 13:44:49 UTC` |
 
 Drop the first photo and mark its shadow. Then drop the second (it opens a new shadow by itself, or click **+** first) and mark its shadow. The map turns to the bright zone where the two bands overlap:
 
-![ShadowFinder Web with two shadow bands intersecting to pin one location](assets/DEMO_intersection_result.png)
+![ShadowFinder Web with two shadow bands intersecting to pin one location](assets/demo_intersection_result.png)
 
 <p align="center"><sub>Inspired to implement the intersection by <a href="https://bytemallet.github.io/shadowtrace/">ShadowTrace</a> (bytemallet).</sub></p>
 

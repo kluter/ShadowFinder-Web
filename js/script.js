@@ -1751,7 +1751,7 @@ function syncResetTime() { $('btn-reset-time').disabled = !SEGS.some(s => active
 // ---- DEMO ----
 // A demo photo whose EXIF carries the capture time; the points are for the user to set (the
 // teal box and its shadow, which runs sideways across the frame, work best).
-const DEMO_FILE = 'DEMO_20240414_134449138.jpg';
+const DEMO_FILE = 'demo_20240414_134449138.jpg';
 
 function loadDemo() {
     fetch('assets/' + DEMO_FILE)
