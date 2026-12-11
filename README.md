@@ -116,21 +116,14 @@ Every request, every stored value and all caveats: **[docs/privacy.md](docs/priv
 
 ---
 
-## Run it locally
-
-A static site, no build step. Serve the folder with anything:
-
-```bash
-npx serve .
-# or
-python3 -m http.server
-```
-
----
-
 ## Recognition
 
-`ShadowFinder Web` is listed in **[awesome-osint](https://github.com/jivoi/awesome-osint#-geospatial-research-and-mapping-tools)**, the curated list of open source intelligence tools, under *Geospatial Research and Mapping Tools*.
+### Curated Lists
+
+| List | Section | Stars |
+|---|---|---|
+| [jivoi/awesome-osint](https://github.com/jivoi/awesome-osint) | Geospatial Research and Mapping Tools | ![Stars](https://img.shields.io/github/stars/jivoi/awesome-osint?style=flat&label=) |
+| [cipher387/osint_stuff_tool_collection](https://github.com/cipher387/osint_stuff_tool_collection) | Other tools | ![Stars](https://img.shields.io/github/stars/cipher387/osint_stuff_tool_collection?style=flat&label=) |
 
 ---
 
