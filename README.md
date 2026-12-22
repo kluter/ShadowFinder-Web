@@ -6,7 +6,9 @@
 
 **[Try it live → kluter.github.io/ShadowFinder-Web](https://kluter.github.io/ShadowFinder-Web/)**
 
-![ShadowFinder Web](assets/demo_screen.png)
+![Three clicks mark the base, the top and the shadow tip of a box in a photo. A ring of every matching place appears on the globe, and it grows and shrinks as the shadow tip is dragged.](assets/ShadowFinder_Hero_README.gif)
+
+<p align="center"><sub>Tiles © Esri · Night lights: NASA Black Marble</sub></p>
 
 ---
 
