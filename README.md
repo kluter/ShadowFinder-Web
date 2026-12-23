@@ -89,16 +89,18 @@ Mind the Rainbolt date: the video writes it `05 03 2024`, month first, so that i
 
 #### Cross two shadows into an intersection
 
-One shadow gives a band that wraps the globe. The **same place** at two different times gives two bands that cross. Two demo frames of one location, each with its capture time in `EXIF` (in `UTC`):
+One shadow gives a band that wraps the globe. The **same place** at two different times gives two bands that cross. Two demo frames of the same area, each with its capture time in `EXIF` (in `UTC`):
 
 | Shadow | Photo | Date and time |
 |---|---|---|
-| 1 | [20230808_091953195.jpg](assets/demo_20230808_091953195.jpg) | `2023-08-08 09:19:53 UTC` |
-| 2 | [20240414_134449138.jpg](assets/demo_20240414_134449138.jpg) | `2024-04-14 13:44:49 UTC` |
+| 1 | [20240414_134449138.jpg](assets/demo_20240414_134449138.jpg) | `2024-04-14 13:44:49 UTC` |
+| 2 | [20230808_091953195.jpg](assets/demo_20230808_091953195.jpg) | `2023-08-08 09:19:53 UTC` |
 
 Drop the first photo and mark its shadow. Then drop the second (it opens a new shadow by itself, or click **+** first) and mark its shadow. The map turns to the bright zone where the two bands overlap:
 
-![ShadowFinder Web with two shadow bands intersecting to pin one location](assets/demo_intersection_result.png)
+![A second photo is dropped in and its shadow marked with three clicks. Its ring crosses the ring of the first photo, and the two areas where they overlap light up: one over Germany, one in southern Africa.](assets/ShadowFinder_Overlap_README.gif)
+
+<p align="center"><sub>Tiles © Esri · Night lights: NASA Black Marble</sub></p>
 
 <p align="center"><sub>Inspired to implement the intersection by <a href="https://bytemallet.github.io/shadowtrace/">ShadowTrace</a> (bytemallet).</sub></p>
 
