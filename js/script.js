@@ -149,6 +149,10 @@ const map = createMap({
 });
 // Resolves once the style is ready for sources and layers to be added.
 const mapReady = new Promise(resolve => map.once('load', resolve));
+// A saved divider position narrows the panel after the map was made. MapLibre then takes the new
+// size for the old one and keeps drawing at the first, which squashes the globe: so it is told once.
+const firstSize = new ResizeObserver(() => { firstSize.disconnect(); map.resize(); });
+firstSize.observe(map.getContainer());
 // A narrow camera lens. MapLibre's default (≈37°) is a close-up perspective that shows only
 // about 80° around the centre of the globe, so a sun-ring (radius 90° minus the sun's altitude)
 // ends up squeezed against the edge. At 10° the view is nearly orthographic: almost the whole
@@ -693,8 +697,9 @@ function canvasToImage(cx, cy) { return { x: (cx - offsetX) / scale, y: (cy - of
 
 function drawCanvas() {
     if (!img) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);   // all of it: viewH · dpr can be half a pixel less
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, viewW, viewH);
     ctx.save();
     ctx.translate(offsetX, offsetY);
     ctx.scale(scale, scale);
