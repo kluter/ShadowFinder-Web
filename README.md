@@ -103,12 +103,12 @@ Mind the Rainbolt date: the video writes it `05 03 2024`, month first, so that i
 
 #### Cross two shadows with the demo photos
 
-Both photos are in the app, under **Demo** in the **☰** menu. Each brings its capture time from its `EXIF`:
+Click **Try the demo** and mark the shadow. The button then reads **Second demo photo** and loads the other one. Each brings its capture time from its `EXIF`:
 
-| Shadow | Photo | What to mark | Date and time |
+| Shadow | Button | What to mark | Date and time |
 |---|---|---|---|
-| 1 | **Patriot, Germany** | the teal box | `2024-04-14 13:44:49 UTC` |
-| 2 | **Same area, another time** | the tall blue and white sign | `2023-08-08 09:19:53 UTC` |
+| 1 | **Try the demo** | the teal box | `2024-04-14 13:44:49 UTC` |
+| 2 | **Second demo photo** | the tall blue and white sign | `2023-08-08 09:19:53 UTC` |
 
 Mark the base, the top and the shadow tip in each. The second photo opens a new shadow by itself, and the map turns to where the bands overlap.
 

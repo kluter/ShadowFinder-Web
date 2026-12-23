@@ -508,6 +508,7 @@ function renderTabs() {
         ? 'Three shadows is the most that helps'
         : 'New shadow: the same place at another time';
     add.disabled = tabs.length >= MAX_OBS;
+    syncDemoButtons();
 }
 
 function addTab() {
@@ -1755,28 +1756,50 @@ function syncResetTime() { $('btn-reset-time').disabled = !SEGS.some(s => active
 
 // ---- DEMO ----
 // Two photos of the same area whose EXIF carries the capture time; the points are for the user to
-// set, on an object whose shadow runs sideways across the frame. The buttons load the first one,
-// the session menu has both: marked, their bands cross.
+// set, on an object whose shadow runs sideways across the frame. Marked in both, their bands
+// cross. The buttons load the next one that is not open yet, the session menu has both.
 const DEMOS = [
     { file: 'demo_20240414_134449138.jpg', name: 'Patriot, Germany', mark: 'the teal box' },
     { file: 'demo_20230808_091953195.jpg', name: 'Same area, another time', mark: 'the tall blue and white sign' },
 ];
 
-function loadDemo({ file, mark } = DEMOS[0]) {
+const nextDemo = () => DEMOS.find(d => !tabs.some(t => t.fileName === d.file || t.pendingImage === d.file));
+let demoFetching = false, demoTab = null;   // the photo on its way, and the tab it goes into
+
+function syncDemoButtons() {
+    const next = nextDemo(), loading = demoFetching || (tabs.includes(demoTab) && demoTab.loading);
+    [$('btn-demo'), $('btn-demo-link')].forEach(b => {
+        if (!b) return;   // the second one is there only while the shadow has no photo
+        const label = next === DEMOS[1] ? 'Second demo<span class="demo-more"> photo</span>' : 'Try the demo';
+        if (b.innerHTML !== label) b.innerHTML = label;   // replaced during a press, the click would be lost
+        b.disabled = !next || loading;
+        b.title = !next ? 'Both demo photos are open'
+            : next === DEMOS[1] ? 'Load a photo of the same area at another time, then mark its shadow: the two bands cross'
+            : 'Load a demo photo with its EXIF time, then mark its shadow';
+    });
+}
+// The second click of a double click would open the other photo too
+const clickDemo = e => { const d = nextDemo(); if (d && e.detail < 2) loadDemo(d); };
+
+function loadDemo({ file, mark }) {
+    demoFetching = true;
+    syncDemoButtons();
     fetch('assets/' + file)
         .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
         .then(blob => {
+            demoFetching = false;
             // only into a blank shadow or a new one: it brings its own time
             const t = blankTab();
-            if (!t) { showToast(TABS_FULL); return; }
+            if (!t) { showToast(TABS_FULL); syncDemoButtons(); return; }
+            demoTab = t;
             switchTab(t);
             loadImage(new File([blob], file, { type: 'image/jpeg' }), t, () => {
                 showToast(`Demo loaded, with the time from its EXIF. Mark ${mark}: its base, its top, then the tip of its shadow.`, 'success');
             });
         })
-        .catch(() => showToast('Could not load the demo image.'));
+        .catch(() => { demoFetching = false; syncDemoButtons(); showToast('Could not load the demo image.'); });
 }
-$('btn-demo').addEventListener('click', () => loadDemo());
+$('btn-demo').addEventListener('click', clickDemo);
 
 // The photo area without a photo: the drop prompt, or, for an imported session, the photo it waits for.
 function updateDropOverlay() {
@@ -1794,7 +1817,7 @@ function updateDropOverlay() {
 }
 overlay.addEventListener('click', e => {
     if (e.target.id === 'btn-browse') $('file-picker').click();
-    else if (e.target.id === 'btn-demo-link') loadDemo();
+    else if (e.target.closest('#btn-demo-link')) clickDemo(e);
 });
 
 // ---- STEP GUIDE ----
