@@ -148,6 +148,12 @@ button:disabled { opacity: 0.3; cursor: not-allowed; }
 
 /* "Try the demo" at the right of the photo header */
 .demo-btn { flex-shrink: 0; height: var(--ctl-h); padding: 0 12px; color: #999; font-weight: 500; }
+/* "Second demo photo" becomes "Second demo" where three shadow tabs need the room */
+#image-panel .panel-header { container-type: inline-size; }
+@container (max-width: 640px) {
+    .demo-btn { padding: 0 9px; }
+    .demo-btn .demo-more { display: none; }
+}
 .demo-btn:hover:not(:disabled) { background: var(--accent-bg); border-color: var(--accent-dim); color: var(--accent); }
 
 /* ---- INPUT BAR (left) and MAP BAR (right): same row height, so they line up ---- */
