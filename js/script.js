@@ -1754,25 +1754,29 @@ $('btn-reset-time').addEventListener('click', resetTime);
 function syncResetTime() { $('btn-reset-time').disabled = !SEGS.some(s => active.dt[s] !== ''); }
 
 // ---- DEMO ----
-// A demo photo whose EXIF carries the capture time; the points are for the user to set (the
-// teal box and its shadow, which runs sideways across the frame, work best).
-const DEMO_FILE = 'demo_20240414_134449138.jpg';
+// Two photos of the same area whose EXIF carries the capture time; the points are for the user to
+// set, on an object whose shadow runs sideways across the frame. The buttons load the first one,
+// the session menu has both: marked, their bands cross.
+const DEMOS = [
+    { file: 'demo_20240414_134449138.jpg', name: 'Patriot, Germany', mark: 'the teal box' },
+    { file: 'demo_20230808_091953195.jpg', name: 'Same area, another time', mark: 'the tall blue and white sign' },
+];
 
-function loadDemo() {
-    fetch('assets/' + DEMO_FILE)
+function loadDemo({ file, mark } = DEMOS[0]) {
+    fetch('assets/' + file)
         .then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); })
         .then(blob => {
             // only into a blank shadow or a new one: it brings its own time
             const t = blankTab();
             if (!t) { showToast(TABS_FULL); return; }
             switchTab(t);
-            loadImage(new File([blob], DEMO_FILE, { type: 'image/jpeg' }), t, () => {
-                showToast('Demo loaded, with the time from its EXIF. Mark the teal box: its base, its top, then the tip of its shadow.', 'success');
+            loadImage(new File([blob], file, { type: 'image/jpeg' }), t, () => {
+                showToast(`Demo loaded, with the time from its EXIF. Mark ${mark}: its base, its top, then the tip of its shadow.`, 'success');
             });
         })
         .catch(() => showToast('Could not load the demo image.'));
 }
-$('btn-demo').addEventListener('click', loadDemo);
+$('btn-demo').addEventListener('click', () => loadDemo());
 
 // The photo area without a photo: the drop prompt, or, for an imported session, the photo it waits for.
 function updateDropOverlay() {
@@ -3389,7 +3393,7 @@ function renderSessionMenu() {
     }
 
     section('Demo');
-    entry('Patriot, Germany', 'Load the demo photo; mark the teal box and its shadow', true, loadDemo);
+    DEMOS.forEach(d => entry(d.name, `Load this demo photo; mark ${d.mark} and its shadow`, true, () => loadDemo(d)));
 }
 
 function openSessionMenu(show) {

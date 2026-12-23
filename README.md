@@ -2,7 +2,7 @@
 
 **Geolocate a photo by the length of a shadow, entirely in your browser.**
 
-`ShadowFinder Web` is a browser-based port of Bellingcat's [**ShadowFinder**](https://github.com/bellingcat/ShadowFinder). From an object, its shadow, and the date and time, it maps **every place on Earth** where that shadow could fall. Drop a photo, mark three points, and the band appears on a globe. No setup, accounts, Jupyter or Colab. No uploads. No server. Everything runs locally in your browser.
+`ShadowFinder Web` is a browser-based port of Bellingcat's [**ShadowFinder**](https://github.com/bellingcat/ShadowFinder). From an object, its shadow, and the date and time, it maps **every place on Earth** where that shadow could fall. Drop a photo, mark three points, and the band appears on a globe. Add a second shadow from another time, and the two bands cross where the photo was taken. No setup, accounts, Jupyter or Colab. No uploads. No server. Everything runs locally in your browser.
 
 **[Try it live → kluter.github.io/ShadowFinder-Web](https://kluter.github.io/ShadowFinder-Web/)**
 
@@ -17,6 +17,20 @@
 This project would not exist without the original [ShadowFinder](https://github.com/bellingcat/ShadowFinder), created by [**Galen Reich**](https://github.com/GalenReich) at Bellingcat, with contributors **Jordan Gillard**, **Thomas Ellmenreich** and **Boris Nezlobin**. They did the hard part. `ShadowFinder Web` is a faithful re-implementation of their algorithm in JS.
 
 If you use this tool in research, cite the original project.
+
+---
+
+## Cross two shadows
+
+One shadow gives a ring around the globe. **A second shadow from the same place at another time gives a second ring, and the place has to be where they cross.** That usually leaves two areas instead of a whole ring. A third shadow can settle which one it is.
+
+![A second photo is dropped in and its shadow marked with three clicks. Its ring crosses the ring of the first photo, and the two areas where they overlap light up: one over Germany, one in southern Africa.](assets/ShadowFinder_Overlap_README.gif)
+
+<p align="center"><sub>Tiles © Esri · Night lights: NASA Black Marble</sub></p>
+
+Add up to three shadows with **+**, each with its own photo and time. The overlap lights up by itself. Two demo photos to [try it yourself](#cross-two-shadows-with-the-demo-photos) are below.
+
+<p align="center"><sub>Inspired by <a href="https://bytemallet.github.io/shadowtrace/">ShadowTrace</a> (bytemallet).</sub></p>
 
 ---
 
@@ -87,22 +101,16 @@ How the band is computed, Local time, and the limits of the method: **[docs/meth
 
 Mind the Rainbolt date: the video writes it `05 03 2024`, month first, so that is 3 May, not 5 March.
 
-#### Cross two shadows into an intersection
+#### Cross two shadows with the demo photos
 
-One shadow gives a band that wraps the globe. The **same place** at two different times gives two bands that cross. Two demo frames of the same area, each with its capture time in `EXIF` (in `UTC`):
+Both photos are in the app, under **Demo** in the **☰** menu. Each brings its capture time from its `EXIF`:
 
-| Shadow | Photo | Date and time |
-|---|---|---|
-| 1 | [20240414_134449138.jpg](assets/demo_20240414_134449138.jpg) | `2024-04-14 13:44:49 UTC` |
-| 2 | [20230808_091953195.jpg](assets/demo_20230808_091953195.jpg) | `2023-08-08 09:19:53 UTC` |
+| Shadow | Photo | What to mark | Date and time |
+|---|---|---|---|
+| 1 | **Patriot, Germany** | the teal box | `2024-04-14 13:44:49 UTC` |
+| 2 | **Same area, another time** | the tall blue and white sign | `2023-08-08 09:19:53 UTC` |
 
-Drop the first photo and mark its shadow. Then drop the second (it opens a new shadow by itself, or click **+** first) and mark its shadow. The map turns to the bright zone where the two bands overlap:
-
-![A second photo is dropped in and its shadow marked with three clicks. Its ring crosses the ring of the first photo, and the two areas where they overlap light up: one over Germany, one in southern Africa.](assets/ShadowFinder_Overlap_README.gif)
-
-<p align="center"><sub>Tiles © Esri · Night lights: NASA Black Marble</sub></p>
-
-<p align="center"><sub>Inspired to implement the intersection by <a href="https://bytemallet.github.io/shadowtrace/">ShadowTrace</a> (bytemallet).</sub></p>
+Mark the base, the top and the shadow tip in each. The second photo opens a new shadow by itself, and the map turns to where the bands overlap.
 
 ---
 

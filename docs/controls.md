@@ -91,7 +91,7 @@ The **☰** menu at the right end of the input bar:
 | **Import…** | Open a session file (`.json`). It replaces the current shadows |
 | **Export this shadow** / **Export all** (`Ctrl+S`) | Save the selected shadow, or all of them, as a `.json` file |
 | **Include photos** | Put each photo into the exported file, unchanged (EXIF and GPS included), so an import does not ask for it. The file gets about a third bigger than the photos. Off: the file has neither the photos nor their GPS position and camera data, only the EXIF times |
-| **Demo** | Load the demo photo |
+| **Demo** | Load one of two demo photos of the same area, taken at different times. Mark a shadow in both to see their bands cross |
 
 Without the photos, an imported session keeps the points and the time and asks you to drop each photo again; the bands are on the map before you do. A photo with another file name is accepted, with a warning, since the points were set on the original.
 
