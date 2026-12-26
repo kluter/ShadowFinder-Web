@@ -137,6 +137,7 @@ Every request, every stored value and all caveats: **[docs/privacy.md](docs/priv
 | [jivoi/awesome-osint](https://github.com/jivoi/awesome-osint) | Geospatial Research and Mapping Tools | ![Stars](https://img.shields.io/github/stars/jivoi/awesome-osint?style=flat&label=) |
 | [cipher387/osint_stuff_tool_collection](https://github.com/cipher387/osint_stuff_tool_collection) | Other tools | ![Stars](https://img.shields.io/github/stars/cipher387/osint_stuff_tool_collection?style=flat&label=) |
 | [Jieyab89/OSINT-Cheat-sheet](https://github.com/Jieyab89/OSINT-Cheat-sheet) | Locations Data Mapping | ![Stars](https://img.shields.io/github/stars/Jieyab89/OSINT-Cheat-sheet?style=flat&label=) |
+| [K2SOsint/Legendary_OSINT](https://github.com/K2SOsint/Legendary_OSINT) | Sun vs. Shadow | ![Stars](https://img.shields.io/github/stars/K2SOsint/Legendary_OSINT?style=flat&label=) |
 | [The-Osint-Toolbox/Geolocation-OSINT](https://github.com/The-Osint-Toolbox/Geolocation-OSINT) | Geolocation | ![Stars](https://img.shields.io/github/stars/The-Osint-Toolbox/Geolocation-OSINT?style=flat&label=) |
 
 ---
